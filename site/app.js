@@ -203,17 +203,17 @@ function snap() { hist.push(JSON.stringify(S)); if (hist.length > 60) hist.shift
 const clubCount = (team, except) => S.squad.filter(i => i !== except && byId.get(i).team === team).length;
 const benchOf = () => S.squad.filter(i => !S.xi.includes(i)).sort((a, b) => (byId.get(a).pos === 'GK' ? -1 : 0) - (byId.get(b).pos === 'GK' ? -1 : 0));
 function teamPts(key) {
-  if (!complete()) return S.squad.reduce((s, i) => s + byId.get(i)[key], 0);
-  const v = i => byId.get(i)[key];
+  if (!complete()) return S.squad.reduce((s, i) => s + (typeof key === 'function' ? key(i) : byId.get(i)[key]), 0);
+  const v = typeof key === 'function' ? key : i => byId.get(i)[key];
   let x = S.xi.reduce((s, i) => s + v(i), 0) + (S.cap ? v(S.cap) : 0);
-  if (S.bb && key === 'xp1') x += benchOf().reduce((s, i) => s + v(i), 0);
+  if (S.bb && key !== 'xp5') x += benchOf().reduce((s, i) => s + v(i), 0);
   return x;
 }
 const transfersMade = () => S.base.length ? S.squad.filter(i => !S.base.includes(i)).length : 0;
 const hitCost = () => Math.max(0, transfersMade() - S.ft) * 4;
 
 /* What the player browser can do right now: swap someone in, add to an unfinished squad, or nothing. */
-const V = { n: store.get('n', 3), show: store.get('show', 'fx'), sel: null, swap: false, out: null };
+const V = { g: 0, n: store.get('n', 3), show: store.get('show', 'fx'), sel: null, swap: false, out: null };
 function pickCtx() {
   if (V.out) { const o = byId.get(V.out); return { mode: 'swap', pos: o.pos, budget: S.bank + o.price, out: o }; }
   if (!complete()) return { mode: 'add', budget: S.bank };
@@ -341,8 +341,10 @@ function makeBrowser(key, opts) {
 const TB = {};
 
 /* ---------- view: my team ---------- */
+const WIN = () => HZ.slice(V.g, V.g + V.n);
+const GWDATE = gw => { const k = D.fixtures.filter(f => f.gw === gw && f.ko).map(f => f.ko).sort()[0]; return k ? new Date(k).toLocaleDateString(LOC(), { weekday: 'short', day: 'numeric', month: 'short' }) : ''; };
 function cells(p) {
-  return HZ.slice(0, V.n).map(g => {
+  return WIN().map(g => {
     const xs = gwFx(p.team, g);
     if (!xs.length) return `<span class="c d3"><b>${V.show === 'pts' ? '0' : '–'}</b><small>${esc(t('blank'))}</small></span>`;
     const d = xs[0].d || 3, opp = xs.map(x => short(x.opp)).join('+');
@@ -356,7 +358,7 @@ function plCard(id) {
   if (V.swap && V.sel && id !== V.sel) cls.push(canSwap(V.sel, id) ? 'tgt' : 'dim');
   if (S.base.length && !S.base.includes(id)) cls.push('new');
   const bd = S.cap === id ? '<span class="bd">C</span>' : S.vc === id ? '<span class="bd v">V</span>' : '';
-  return `<button class="${cls.join(' ')}" style="--n:${V.n}" data-pl="${id}" aria-label="${esc(p.web)}, ${esc(posL(p.pos))}">${bd}${flagOf(p)}${shirt(p.team, p.pos === 'GK')}<span class="nm"><b>${esc(p.web)}</b><i>${p.price.toFixed(1)}</i></span><span class="cells">${cells(p)}</span></button>`;
+  return `<button class="${cls.join(' ')}" style="--n:${WIN().length}" data-pl="${id}" aria-label="${esc(p.web)}, ${esc(posL(p.pos))}">${bd}${flagOf(p)}${shirt(p.team, p.pos === 'GK')}<span class="nm"><b>${esc(p.web)}</b><i>${p.price.toFixed(1)}</i></span><span class="cells">${cells(p)}</span></button>`;
 }
 const ghost = pos => `<button class="pl ghost" data-slot="${pos}" aria-label="${esc(t('add'))} ${esc(posL(pos))}">${shirt(0, false, true)}<span class="nm"><b>+ ${esc(posL(pos))}</b></span></button>`;
 function canSwap(a, b) {
@@ -373,14 +375,15 @@ function renderTeam() {
     <div class="kpi"><small>${esc(t('bank'))}</small><b>£<input id="bank" type="number" step="0.1" inputmode="decimal" aria-label="${esc(t('bank'))}"></b></div>
     <div class="kpi"><small>${esc(t('value'))}</small><b id="kVal"></b></div>
     <div class="kpi" id="kTr"><small id="kTrL"></small><b id="kTrv"></b></div>
-    <div class="kpi hot"><small>${esc(t('predGw', { g: NEXT }))}</small><b id="kP1"></b></div>
+    <div class="kpi hot"><small id="kP1L"></small><b id="kP1"></b></div>
     <div class="kpi"><small>${esc(t('pred5'))}</small><b id="kP5"></b></div>
   </div>
   <div class="teamgrid"><section aria-label="${esc(t('teamTitle'))}">
     <div class="toolbar">
-      <div class="seg" id="segN" role="group">${[1, 3, 5].map(n => `<button data-n="${n}" aria-pressed="${V.n === n}">${esc(t('nextN', { n }))}</button>`).join('')}</div>
+      <div class="seg" id="segN" role="group">${[1, 3, 5].map(n => `<button data-n="${n}" aria-pressed="${V.n === n}">${esc(t(n === 1 ? 'span1' : 'spanN', { n }))}</button>`).join('')}</div>
       <div class="seg ai" id="segShow" role="group"><button data-s="fx" aria-pressed="${V.show === 'fx'}">${esc(t('showFx'))}</button><button data-s="pts" aria-pressed="${V.show === 'pts'}"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z"/></svg> ${esc(t('showPts'))}</button></div>
     </div>
+    <div class="gwstrip" id="gwStrip" role="group" aria-label="${esc(t('gwPick'))}"></div>
     <div class="toolbar" id="actBar"></div>
     <div class="pitch" id="pitch"></div>
     <div class="bench" id="benchWrap"><h3>${esc(t('subs'))}</h3><div class="line" id="bench"></div></div>
@@ -392,6 +395,7 @@ function renderTeam() {
   TB.team.mount($('#tbTeam'));
   $('#segN').onclick = e => { const b = e.target.closest('button'); if (!b) return; V.n = +b.dataset.n; store.set('n', V.n); $('#segN').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawTeam(); };
   $('#segShow').onclick = e => { const b = e.target.closest('button'); if (!b) return; V.show = b.dataset.s; store.set('show', V.show); $('#segShow').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawTeam(); };
+  $('#gwStrip').onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; V.g = b.dataset.g != null ? +b.dataset.g : Math.max(0, Math.min(HZ.length - 1, V.g + +b.dataset.gs)); drawTeam(); };
   $('#bank').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { S.bank = Math.round(v * 10) / 10; saveTeam(); drawTeam(); } };
   $('#importBtn').onclick = importTeam;
   $('#app').onclick = onTeamClick;
@@ -413,6 +417,9 @@ function drawTeam(intro) {
   const sn = $('#snote'), sg = D.suggest;
   if (sg && S.fromSuggest) { sn.hidden = false; sn.innerHTML = `${esc(t('suggestNote', { g: sg.gw, d: new Date(sg.updated + 'T12:00:00Z').toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }) }))} ${sg.sources.map(x => `<a href="${/^https:\/\//.test(x.url) ? esc(x.url) : '#'}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(' · ')}`; } else sn.hidden = true;
   pitch.classList.toggle('intro', !!intro);
+  const w = WIN();
+  $('#gwStrip').innerHTML = `<button class="arr" data-gs="-1" ${V.g ? '' : 'disabled'} aria-label="${esc(t('prevGw'))}">‹</button><div class="gws">${HZ.map((g, i) => `<button data-g="${i}" class="${w.includes(g) ? 'in' : ''}${i === V.g ? ' first' : ''}${i === V.g + w.length - 1 ? ' last' : ''}" aria-pressed="${w.includes(g)}"><b>GW${g}</b><small>${esc(GWDATE(g))}</small></button>`).join('')}</div><button class="arr" data-gs="1" ${V.g < HZ.length - 1 ? '' : 'disabled'} aria-label="${esc(t('nextGw'))}">›</button>`;
+  $('#gwStrip .first')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   $('#actBar').innerHTML = full
     ? `<button class="btn" data-ta="best">${esc(t('bestXI'))}</button><button class="btn ${S.bb ? 'on' : ''}" data-ta="bb" aria-pressed="${S.bb}">${esc(t('bb'))}</button>${D.suggest ? `<button class="btn" data-ta="suggest">${esc(t('suggest'))}</button>` : ''}<span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="reset">${esc(t('reset'))}</button><button class="btn" data-ta="clear">${esc(t('clear'))}</button>`
     : `${D.suggest ? `<button class="btn pri" data-ta="suggest"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z"/></svg> ${esc(t('suggest'))}</button>` : ''}<button class="btn" data-ta="auto">${esc(t('autoFill'))}</button><span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="clear" ${S.squad.length ? '' : 'disabled'}>${esc(t('clear'))}</button>`;
@@ -427,7 +434,9 @@ function drawTeam(intro) {
     $('#kTrv').textContent = transfersMade() + (hit ? ` (−${hit})` : '');
   } else { $('#kTrL').textContent = t('picked'); $('#kTrv').textContent = `${S.squad.length}/15`; }
   $('#kTr').classList.toggle('warn', hit > 0);
-  $('#kP1').textContent = f1(teamPts('xp1') - hit);
+  const g0 = HZ[V.g] ?? NEXT;
+  $('#kP1L').textContent = t('predGw', { g: g0 });
+  $('#kP1').textContent = f1(teamPts(i => byId.get(i).xp[g0] || 0) - (g0 === NEXT ? hit : 0));
   $('#kP5').textContent = f1(teamPts('xp5') - hit);
   TB.team?.draw();
 }

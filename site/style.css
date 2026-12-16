@@ -32,7 +32,6 @@ h1,h2,h3{font-family:var(--font);line-height:1.15;margin:0;letter-spacing:-.01em
 .nav{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:10px max(16px,3vw);background:repeating-linear-gradient(115deg,rgba(255,255,255,.035) 0 14px,transparent 14px 28px),var(--brand);color:#eaf6ef;flex-wrap:wrap;box-shadow:0 2px 12px rgba(0,0,0,.18)}
 .logo{position:relative;display:flex;align-items:center;gap:8px;color:#fff;text-decoration:none;font-family:var(--disp);font-weight:800;font-size:26px;letter-spacing:.01em}
 .logo b{color:var(--acc)}
-.ball{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff 0 30%,#dfe8e3 31% 100%);box-shadow:inset -3px -3px 0 rgba(0,0,0,.15)}
 .tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;flex:1}
 .tabs a{flex:none;color:#bfe0cf;text-decoration:none;font-weight:600;font-size:14px;padding:8px 12px;border-radius:999px;white-space:nowrap;display:flex;align-items:center;gap:6px}
 .tabs a:hover{color:#fff;background:rgba(255,255,255,.08)}
@@ -358,6 +357,45 @@ table.stats{width:100%;border-collapse:collapse;font-size:13.5px}
 .burst{position:absolute;width:0;height:0}
 .burst b{position:absolute;width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor;animation:pop2 1.5s ease-out forwards;transform:rotate(var(--a)) translateY(0)}
 @keyframes pop2{70%{opacity:1}to{transform:rotate(var(--a)) translateY(-90px);opacity:0}}
-.xmas .ball::after{content:"";position:absolute;left:-2px;top:-9px;width:20px;height:14px;background:#e02424;clip-path:polygon(0 100%,100% 100%,62% 0);border-radius:2px}
-.xmas .ball::before{content:"";position:absolute;left:-3px;top:2px;width:22px;height:5px;background:#fff;border-radius:3px;z-index:1}
-.ball{position:relative}
+
+/* gameweek strip above the pitch */
+.gwstrip{display:flex;align-items:stretch;gap:6px;margin-bottom:10px}
+.gwstrip .arr{flex:none;width:38px;border:1px solid var(--line);background:var(--card);border-radius:12px;font-size:22px;font-weight:700;color:var(--ink);line-height:1}
+.gwstrip .arr:disabled{opacity:.35;cursor:default}
+.gws{flex:1;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:3px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.gws button{flex:1 0 76px;border:0;background:none;border-radius:9px;padding:6px 8px;display:flex;flex-direction:column;align-items:center;gap:1px;color:var(--mute);transition:background .2s,color .2s,transform .15s}
+.gws button b{font-family:var(--disp);font-size:18px;font-weight:800;letter-spacing:.02em;line-height:1}
+.gws button small{font-size:10.5px;white-space:nowrap}
+.gws button:hover{color:var(--ink)}
+.gws button.in{background:color-mix(in srgb,var(--brand2) 18%,transparent);color:var(--ink);border-radius:0}
+.gws button.first{border-radius:9px 0 0 9px}.gws button.last{border-radius:0 9px 9px 0}.gws button.first.last{border-radius:9px}
+.gws button.first{background:var(--brand);color:#fff}
+.gws button.first small{color:#bfe0cf}
+.gws button:active{transform:scale(.96)}
+
+/* logo: hexagon badge with rising bars and a ball, plus a sweeping wordmark */
+.logo{gap:9px}
+.mark{position:relative;width:38px;height:38px;flex:none;display:block;filter:drop-shadow(0 3px 6px rgba(0,0,0,.3));animation:lgPop .7s cubic-bezier(.3,1.7,.5,1) both;transition:transform .3s cubic-bezier(.3,1.6,.5,1)}
+.mark svg{width:100%;height:100%;display:block;overflow:visible}
+.mark .bar{transform-box:fill-box;transform-origin:50% 100%;animation:lgGrow .45s ease-out both}
+.mark .bar:nth-of-type(2){animation-delay:.2s}.mark .bar:nth-of-type(3){animation-delay:.3s}.mark .bar:nth-of-type(4){animation-delay:.4s}
+.mark .bl{transform-box:fill-box;transform-origin:50% 50%;animation:lgDrop .75s .5s cubic-bezier(.3,1.5,.5,1) both,lgHop 7s 3s ease-in-out infinite}
+.logo:hover .mark{transform:rotate(-8deg) scale(1.08)}
+.logo:hover .mark .bl{animation:lgSpin .7s ease-in-out}
+@keyframes lgPop{from{transform:scale(.3) rotate(-40deg);opacity:0}}
+@keyframes lgGrow{from{transform:scaleY(0)}}
+@keyframes lgDrop{from{transform:translate(-12px,-18px) rotate(-270deg);opacity:0}}
+@keyframes lgHop{0%,86%,100%{transform:none}91%{transform:translateY(-6px) rotate(140deg)}95%{transform:translateY(0) rotate(220deg)}97%{transform:translateY(-2px) rotate(250deg)}}
+@keyframes lgSpin{50%{transform:translateY(-7px) rotate(180deg)}to{transform:rotate(360deg)}}
+.wm{display:flex;align-items:baseline;font-family:var(--disp);font-weight:800;font-size:28px;line-height:1;letter-spacing:.03em;text-transform:uppercase;transform:skewX(-9deg);animation:lgSlide .6s .15s cubic-bezier(.2,.9,.3,1) both}
+.wm span{background-size:320% 100%;background-position:100% 0;-webkit-background-clip:text;background-clip:text;color:transparent;animation:lgSweep 7s 1.2s ease-in-out infinite}
+.wm .w1{background-image:linear-gradient(105deg,#fff 0 42%,#fff2b8 50%,#fff 58% 100%)}
+.wm .w2{position:relative;margin-left:1px;background-image:linear-gradient(105deg,#ffb627 0,#ff5a3c 40%,#fff6d6 50%,#ff5a3c 60%,#ff7a3c 100%)}
+.wm .w2::after{content:"";position:absolute;left:2px;right:0;bottom:-5px;height:3px;border-radius:2px;background:linear-gradient(90deg,#ffb627,#ff5a3c);transform-origin:0 50%;animation:lgLine .5s .7s ease-out both}
+.wm small{align-self:center;margin-left:7px;padding:2px 5px 1px;border:1px solid rgba(255,255,255,.35);border-radius:4px;font-size:10px;letter-spacing:.14em;color:#bfe0cf;-webkit-text-fill-color:#bfe0cf;background:none;animation:none}
+@keyframes lgSlide{from{opacity:0;transform:skewX(-9deg) translateX(-14px)}}
+@keyframes lgSweep{0%{background-position:100% 0}14%,100%{background-position:0 0}}
+@keyframes lgLine{from{transform:scaleX(0)}}
+@media(max-width:600px){.wm small{display:none}.wm{font-size:25px}.mark{width:34px;height:34px}}
+.xmas .mark::after{content:"";position:absolute;left:3px;top:-11px;width:22px;height:15px;background:#e02424;clip-path:polygon(0 100%,100% 100%,62% 0);transform:rotate(-14deg);z-index:2}
+.xmas .mark::before{content:"";position:absolute;left:1px;top:1px;width:24px;height:5px;background:#fff;border-radius:3px;transform:rotate(-14deg);z-index:3}
