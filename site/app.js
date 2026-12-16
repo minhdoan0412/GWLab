@@ -25,6 +25,7 @@ function applyStatic() {
   document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t); });
   $('#gear').setAttribute('aria-label', t('settings'));
   $('#mClose').setAttribute('aria-label', t('close'));
+  $('#aboutText').textContent = t('aboutText', { n: C.creator || 'Minh Doan' });
 }
 
 const f1 = v => (v == null || isNaN(v)) ? '–' : Number(v).toLocaleString(LOC(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -41,6 +42,7 @@ async function getJSON(name) {
 async function load() {
   const [meta, teams, players, fixtures, news, prices] = await Promise.all(['meta', 'teams', 'players', 'fixtures', 'news', 'prices'].map(getJSON));
   D = { meta, teams, players, fixtures, news, prices };
+  D.suggest = await getJSON('suggestion').catch(() => null);
   teams.forEach(x => T.set(x.id, x));
   players.forEach(p => byId.set(p.id, p));
   HZ = meta.horizon; NEXT = meta.next_gw;
@@ -55,15 +57,51 @@ const gwFx = (team, gw) => (FXT.get(team) || []).filter(x => x.gw === gw);
 const fxLabel = x => `${short(x.opp)} (${x.home ? 'H' : 'A'})`;
 const avgD = (team, n) => { const a = HZ.slice(0, n).flatMap(g => gwFx(team, g).map(x => x.d || 3)); return a.length ? a.reduce((s, v) => s + v, 0) / a.length : 5; };
 
-/* ---------- kits ---------- */
-const KIT = {ARS:['#db0007','#fff'],AVL:['#670e36','#95bfe5'],BOU:['#da291c','#111',1],BRE:['#e30613','#fff',1],BHA:['#0057b8','#fff',1],BUR:['#6c1d45','#99d6ea'],CHE:['#034694','#034694'],COV:['#59cbe8','#fff'],CRY:['#1b458f','#c4122e',1],EVE:['#003399','#003399'],FUL:['#fff','#111'],HUL:['#f5a12d','#111',1],IPS:['#0044a9','#fff'],LEE:['#fff','#ffcd00'],LEI:['#003090','#fdbe11'],LIV:['#c8102e','#c8102e'],MCI:['#6cabdd','#6cabdd'],MUN:['#da291c','#da291c'],NEW:['#111','#fff',1],NFO:['#dd0000','#fff'],SHU:['#ee2737','#fff',1],SOU:['#d71920','#fff',1],SUN:['#eb172b','#fff',1],TOT:['#fff','#132257'],WHU:['#7a263a','#1bb1e7'],WOL:['#fdb913','#231f20']};
+/* ---------- kits: one design per club, inspired by their colours (no crests, sponsors or exact copies) ---------- */
+// b body, s sleeves, c collar and cuffs, p pattern, q pattern colour
+const KIT = {
+  ARS:{b:'#e0141e',s:'#ffffff',c:'#ffffff'},
+  AVL:{b:'#7a1b3e',s:'#8fc1e6',c:'#8fc1e6'},
+  BOU:{b:'#d71e28',s:'#d71e28',c:'#111111',p:'stripes',q:'#111111'},
+  BRE:{b:'#e30613',s:'#111111',c:'#111111',p:'stripes',q:'#ffffff'},
+  BHA:{b:'#0b5cb5',s:'#0b5cb5',c:'#ffffff',p:'stripes',q:'#ffffff'},
+  CHE:{b:'#0a4595',s:'#0a4595',c:'#ffffff',p:'cuff',q:'#ffffff'},
+  COV:{b:'#6fcbee',s:'#ffffff',c:'#13213c'},
+  CRY:{b:'#1b458f',s:'#1b458f',c:'#d4132f',p:'halves',q:'#d4132f'},
+  EVE:{b:'#1d3f94',s:'#1d3f94',c:'#ffffff',p:'side',q:'#ffffff'},
+  FUL:{b:'#ffffff',s:'#ffffff',c:'#111111',p:'yoke',q:'#111111'},
+  HUL:{b:'#f5a12d',s:'#111111',c:'#111111',p:'stripes',q:'#111111'},
+  IPS:{b:'#1650a8',s:'#ffffff',c:'#ffffff'},
+  LEE:{b:'#ffffff',s:'#ffffff',c:'#1b3a8c',p:'side',q:'#ffcd00'},
+  LIV:{b:'#c8102e',s:'#c8102e',c:'#f3d27a',p:'cuff',q:'#f3d27a'},
+  MCI:{b:'#79b8e6',s:'#79b8e6',c:'#12284c',p:'cuff',q:'#12284c'},
+  MUN:{b:'#d81920',s:'#d81920',c:'#111111',p:'side',q:'#111111'},
+  NEW:{b:'#111111',s:'#111111',c:'#ffffff',p:'stripes',q:'#ffffff'},
+  NFO:{b:'#dd0000',s:'#dd0000',c:'#ffffff',p:'sash',q:'#ffffff'},
+  SUN:{b:'#eb172b',s:'#eb172b',c:'#111111',p:'pin',q:'#ffffff'},
+  TOT:{b:'#ffffff',s:'#ffffff',c:'#132257',p:'cuff',q:'#132257'},
+  BUR:{b:'#6c1d45',s:'#99d6ea',c:'#99d6ea'}, LEI:{b:'#003090',s:'#003090',c:'#fdbe11'}, SHU:{b:'#ee2737',s:'#ee2737',c:'#111',p:'stripes',q:'#fff'},
+  SOU:{b:'#d71920',s:'#d71920',c:'#111',p:'stripes',q:'#fff'}, WHU:{b:'#7a263a',s:'#1bb1e7',c:'#1bb1e7'}, WOL:{b:'#fdb913',s:'#fdb913',c:'#231f20'},
+};
 let kitN = 0;
-function shirt(team, gk, ghost) {
-  const k = ghost ? ['rgba(255,255,255,.18)', 'rgba(255,255,255,.12)'] : gk ? ['#d4ff3a', '#1c2a10'] : (KIT[short(team)] || ['#8a9a93', '#5d6d66']);
-  const id = 'k' + (kitN++), body = 'M18 4 L24 2 Q30 7 36 2 L42 4 L46 22 L46 54 L14 54 L14 22 Z';
-  const st = ghost ? 'stroke="rgba(255,255,255,.7)" stroke-width="1.5" stroke-dasharray="3 3"' : 'stroke="rgba(0,0,0,.3)" stroke-width="1"';
-  const stripes = !gk && !ghost && k[2] ? `<g clip-path="url(#${id})">${[16, 24, 32, 40].map(x => `<rect x="${x}" width="4" height="56" fill="${k[1]}"/>`).join('')}</g>` : '';
-  return `<svg viewBox="0 0 60 56" aria-hidden="true"><defs><clipPath id="${id}"><path d="${body}"/></clipPath></defs><path d="M18 4 L2 14 L8 26 L14 22 Z M42 4 L58 14 L52 26 L46 22 Z" fill="${k[1]}" ${st}/><path d="${body}" fill="${k[0]}" ${st}/>${stripes}${ghost ? '' : `<path d="M24 2 Q30 7 36 2" fill="none" stroke="${k[0] === k[1] ? '#fff' : k[1]}" stroke-width="2"/>`}</svg>`;
+const BODY = 'M18 4 L24 2 Q30 7 36 2 L42 4 L46 22 L46 54 L14 54 L14 22 Z';
+const PAT = {
+  stripes: q => [16, 24, 32, 40].map(x => `<rect x="${x}" width="4" height="56" fill="${q}"/>`).join(''),
+  pin: q => [17, 21, 25, 29, 33, 37, 41].map(x => `<rect x="${x}" width="1.3" height="56" fill="${q}" opacity=".85"/>`).join(''),
+  halves: q => `<rect x="30" width="16" height="56" fill="${q}"/>`,
+  side: q => `<rect x="14" width="4" height="56" fill="${q}"/><rect x="42" width="4" height="56" fill="${q}"/>`,
+  yoke: q => `<rect width="60" height="13" fill="${q}"/>`,
+  sash: q => `<path d="M14 14 L24 4 L46 44 L46 54 L40 54 Z" fill="${q}"/>`,
+};
+function shirt(team, _gk, ghost) {
+  const id = 'k' + (kitN++);
+  if (ghost) return `<svg viewBox="0 0 60 56" aria-hidden="true"><path d="M18 4 L2 14 L8 26 L14 22 Z M42 4 L58 14 L52 26 L46 22 Z" fill="rgba(255,255,255,.14)" stroke="rgba(255,255,255,.7)" stroke-width="1.5" stroke-dasharray="3 3"/><path d="${BODY}" fill="rgba(255,255,255,.2)" stroke="rgba(255,255,255,.7)" stroke-width="1.5" stroke-dasharray="3 3"/></svg>`;
+  const k = KIT[short(team)] || { b: '#8a9a93', s: '#5d6d66', c: '#ffffff' };
+  const light = /^#f|^#e[0-9a-f]e/i.test(k.b) && k.b.toLowerCase() === '#ffffff';
+  const st = `stroke="${light ? 'rgba(0,0,0,.35)' : 'rgba(0,0,0,.28)'}" stroke-width="1"`;
+  const pat = k.p && PAT[k.p] ? `<g clip-path="url(#${id})">${PAT[k.p](k.q)}</g>` : '';
+  const cuffs = `<path d="M3.2 15.6 L8.6 26.4 M56.8 15.6 L51.4 26.4" stroke="${k.p === 'cuff' ? k.q : k.c}" stroke-width="${k.p === 'cuff' ? 3 : 1.6}"/>`;
+  return `<svg viewBox="0 0 60 56" aria-hidden="true"><defs><clipPath id="${id}"><path d="${BODY}"/></clipPath></defs><path d="M18 4 L2 14 L8 26 L14 22 Z M42 4 L58 14 L52 26 L46 22 Z" fill="${k.s}" ${st}/>${cuffs}<path d="${BODY}" fill="${k.b}" ${st}/>${pat}<path d="M24 2 Q30 8 36 2" fill="none" stroke="${k.c}" stroke-width="2.4"/><path d="${BODY}" fill="url(#sh)" opacity=".18"/></svg>`;
 }
 const rateChip = p => `<span class="chip r-${p.rate}">${t('r.' + p.rate)}</span>`;
 const flagOf = p => p.status !== 'a' ? `<span class="flag ${p.status}" title="${esc(p.news)}">${p.status === 'd' ? '!' : '×'}</span>` : '';
@@ -156,10 +194,10 @@ function cleanTeam(o) {
   const xi = full ? (o.xi || []).filter(i => o.squad.includes(i)) : [];
   if (full && !validXI(xi)) return null;
   return { squad: o.squad, xi, cap: xi.includes(o.cap) ? o.cap : xi[0] || null, vc: xi.includes(o.vc) ? o.vc : xi[1] || null, bank: Number.isFinite(+o.bank) ? +o.bank : (C.budget || 100),
-    ft: Math.max(0, Math.min(5, +o.ft || 0)), base: Array.isArray(o.base) && o.base.every(i => byId.has(i)) ? o.base : (full ? o.squad : []), bb: !!o.bb, gw: o.gw || NEXT, name: o.name || '' };
+    ft: Math.max(0, Math.min(5, +o.ft || 0)), base: Array.isArray(o.base) && o.base.every(i => byId.has(i)) ? o.base : (full ? o.squad : []), bb: !!o.bb, gw: o.gw || NEXT, name: o.name || '', fromSuggest: !!o.fromSuggest && full };
 }
 const saveTeam = () => store.set('team', S);
-function snap() { hist.push(JSON.stringify(S)); if (hist.length > 60) hist.shift(); }
+function snap() { hist.push(JSON.stringify(S)); if (hist.length > 60) hist.shift(); if (S) S.fromSuggest = false; }
 const clubCount = (team, except) => S.squad.filter(i => i !== except && byId.get(i).team === team).length;
 const benchOf = () => S.squad.filter(i => !S.xi.includes(i)).sort((a, b) => (byId.get(a).pos === 'GK' ? -1 : 0) - (byId.get(b).pos === 'GK' ? -1 : 0));
 function teamPts(key) {
@@ -326,8 +364,9 @@ function canSwap(a, b) {
 function renderTeam() {
   const canImport = !!(C.proxyUrl || '').trim();
   $('#app').innerHTML = `
-  <div class="head"><div><h1 id="tTitle"></h1><p id="tSub"></p></div>
-    <div class="loadbar"><input id="fplId" type="text" inputmode="numeric" placeholder="${esc(t('idPh'))}" aria-label="${esc(t('idPh'))}" ${canImport ? '' : 'disabled'}><button class="btn dark" id="importBtn" ${canImport ? '' : `disabled title="${esc(t('loadOff'))}"`}>${esc(t('load'))}</button></div></div>
+  <div class="head"><div><h1 id="tTitle"></h1><p id="tSub"></p></div></div>
+  <div class="import${canImport ? '' : ' soon'}"><div class="imtext"><h2><span class="excl big">${esc(t('exclusive'))}</span> ${esc(t('importTitle'))}</h2><p>${esc(t('importText'))}</p><small>${esc(t('importHow'))}</small></div>
+    <div class="loadbar"><input id="fplId" type="text" inputmode="numeric" placeholder="${esc(t('idPh'))}" aria-label="${esc(t('idPh'))}" ${canImport ? '' : 'disabled'}><button class="btn pri" id="importBtn" ${canImport ? '' : 'disabled'}>${esc(canImport ? t('load') : t('importSoon'))}</button></div></div>
   <div class="kpis">
     <div class="kpi"><small>${esc(t('bank'))}</small><b>£<input id="bank" type="number" step="0.1" inputmode="decimal" aria-label="${esc(t('bank'))}"></b></div>
     <div class="kpi"><small>${esc(t('value'))}</small><b id="kVal"></b></div>
@@ -343,6 +382,7 @@ function renderTeam() {
     <div class="toolbar" id="actBar"></div>
     <div class="pitch" id="pitch"></div>
     <div class="bench" id="benchWrap"><h3>${esc(t('subs'))}</h3><div class="line" id="bench"></div></div>
+    <p class="snote" id="snote" hidden></p>
     <div class="legend">${esc(t('diff'))} <i class="d1">1</i><i class="d2">2</i><i class="d3">3</i><i class="d4">4</i><i class="d5">5</i> · ${esc(t('legNew'))} · <span class="flag d st">!</span> ${esc(t('doubt'))} · <span class="flag i st">×</span> ${esc(t('out'))}</div>
   </section>
   <aside class="card browser" aria-label="${esc(t('browser'))}"><h2>${esc(t('browser'))}</h2><div id="tbTeam"></div></aside></div>`;
@@ -368,10 +408,12 @@ function drawTeam(intro) {
     pitch.innerHTML = POS.map(pos => { const have = S.squad.filter(i => byId.get(i).pos === pos); return `<div class="line">${have.map(plCard).join('')}${Array.from({ length: QUOTA[pos] - have.length }, () => ghost(pos)).join('')}</div>`; }).join('') + `<p class="pitchnote">${esc(t('buildHint'))}</p>`;
   }
   $('#benchWrap').hidden = !full;
+  const sn = $('#snote'), sg = D.suggest;
+  if (sg && S.fromSuggest) { sn.hidden = false; sn.innerHTML = `${esc(t('suggestNote', { g: sg.gw, d: new Date(sg.updated + 'T12:00:00Z').toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }) }))} ${sg.sources.map(x => `<a href="${/^https:\/\//.test(x.url) ? esc(x.url) : '#'}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(' · ')}`; } else sn.hidden = true;
   pitch.classList.toggle('intro', !!intro);
   $('#actBar').innerHTML = full
-    ? `<button class="btn" data-ta="best">${esc(t('bestXI'))}</button><button class="btn ${S.bb ? 'on' : ''}" data-ta="bb" aria-pressed="${S.bb}">${esc(t('bb'))}</button><span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="reset">${esc(t('reset'))}</button><button class="btn" data-ta="clear">${esc(t('clear'))}</button>`
-    : `<button class="btn pri" data-ta="auto">${esc(t('autoFill'))}</button><span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="clear" ${S.squad.length ? '' : 'disabled'}>${esc(t('clear'))}</button>`;
+    ? `<button class="btn" data-ta="best">${esc(t('bestXI'))}</button><button class="btn ${S.bb ? 'on' : ''}" data-ta="bb" aria-pressed="${S.bb}">${esc(t('bb'))}</button>${D.suggest ? `<button class="btn" data-ta="suggest">${esc(t('suggest'))}</button>` : ''}<span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="reset">${esc(t('reset'))}</button><button class="btn" data-ta="clear">${esc(t('clear'))}</button>`
+    : `${D.suggest ? `<button class="btn pri" data-ta="suggest"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z"/></svg> ${esc(t('suggest'))}</button>` : ''}<button class="btn" data-ta="auto">${esc(t('autoFill'))}</button><span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="clear" ${S.squad.length ? '' : 'disabled'}>${esc(t('clear'))}</button>`;
   const val = S.squad.reduce((s, i) => s + byId.get(i).price, 0) + S.bank;
   if (document.activeElement?.id !== 'bank') $('#bank').value = S.bank.toFixed(1);
   $('#bank').style.color = S.bank < 0 ? 'var(--avoid)' : '';
@@ -397,6 +439,15 @@ function onTeamClick(e) {
   if (k === 'best') { snap(); S.xi = bestXI(S.squad); setCaptains(); saveTeam(); drawTeam(); toast(t('tBest', { g: NEXT })); }
   if (k === 'undo') { const h = hist.pop(); if (h) { S = JSON.parse(h); V.out = null; V.swap = false; saveTeam(); drawTeam(); toast(t('tUndone')); } }
   if (k === 'clear') { snap(); S = emptyTeam(); V.out = null; V.slotPos = null; saveTeam(); drawTeam(); toast(t('tCleared')); }
+  if (k === 'suggest') {
+    const sg = D.suggest; if (!sg) return;
+    const sq = sg.squad.filter(i => byId.has(i)); if (sq.length !== 15) return toast(t('tLoadErr'), 1);
+    const budget = S.squad.reduce((s, i) => s + byId.get(i).price, 0) + S.bank;
+    snap();
+    S = { ...emptyTeam(), squad: sq, xi: validXI(sg.xi) ? [...sg.xi] : bestXI(sq), cap: sg.cap, vc: sg.vc, bank: Math.round((Math.max(budget, C.budget || 100) - sq.reduce((s, i) => s + byId.get(i).price, 0)) * 10) / 10, base: [...sq], fromSuggest: true };
+    if (!S.xi.includes(S.cap)) setCaptains();
+    saveTeam(); drawTeam(); return toast(t('tSuggest'));
+  }
   if (k === 'auto') {
     const budget = S.bank + S.squad.reduce((s, i) => s + byId.get(i).price, 0);
     const sq = optimise(S.squad, budget); if (!sq) return toast(t('tNeed', { m: '' }), 1);
@@ -449,26 +500,43 @@ function spark(h) {
   let d = ''; h.forEach((r, i) => { d += i ? `H${X(xs[i])}V${Y(r[1])}` : `M${X(xs[i])} ${Y(r[1])}`; }); d += `H${W - pad}`;
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(t('priceHist'))}"><path d="${d}" fill="none" stroke="var(--acc)" stroke-width="3"/>${h.map((r, i) => `<circle cx="${X(xs[i])}" cy="${Y(r[1])}" r="4" fill="var(--acc)"/><text x="${X(xs[i])}" y="${Y(r[1]) - 8}" font-size="12" text-anchor="middle" fill="currentColor">£${r[1].toFixed(1)}</text>`).join('')}<text x="${pad}" y="${H - 2}" font-size="11" fill="var(--mute)">${esc(h[0][0])}</text><text x="${W - pad}" y="${H - 2}" font-size="11" fill="var(--mute)" text-anchor="end">${esc(t('today'))}</text></svg>`;
 }
-function openPlayer(id) {
-  const p = byId.get(id), tm = T.get(p.team), mine = S.squad.includes(id), inXI = mine && S.xi.includes(id), full = complete();
-  const strip = HZ.map(g => { const xs = gwFx(p.team, g); return `<div class="d${xs.length ? xs[0].d || 3 : 3}"><small>GW${g}</small>${xs.length ? esc(xs.map(fxLabel).join(' + ')) : esc(t('blank'))}<em>${f1(p.xp[g])} ${esc(t('pts'))}</em></div>`; }).join('');
-  const groups = [...new Set(COLS.map(c => c[1]))].filter(g => g !== 'Predictions');
-  const stats = groups.map(g => `<div class="sec">${esc(t('g.' + g))}</div><div class="sg">${COLS.filter(c => c[1] === g).map(c => `<div><small>${esc(colL(c[0]))}</small><b>${fmt(c[0], p[c[0]])}</b></div>`).join('')}</div>`).join('');
+function rankIn(p, key) {
+  const g = D.players.filter(x => x.pos === p.pos && x.min > 0);
+  return { r: g.filter(x => x[key] > p[key]).length + 1, n: g.length };
+}
+function openPlayer(id, full) {
+  const p = byId.get(id), tm = T.get(p.team), mine = S.squad.includes(id), inXI = mine && S.xi.includes(id), done = complete();
   let acts = '';
-  if (mine && !full) acts = `<button class="btn pri" data-m="remove" data-id="${id}">${esc(t('remove'))}</button>`;
+  if (mine && !done) acts = `<button class="btn pri" data-m="remove" data-id="${id}">${esc(t('remove'))}</button>`;
   else if (mine) acts = `<button class="btn pri" data-m="out" data-id="${id}">${esc(t('transferOut'))}</button><button class="btn" data-m="swap" data-id="${id}">${esc(inXI ? t('toBench') : t('toXI'))}</button>` +
       (inXI && S.cap !== id ? `<button class="btn" data-m="cap" data-id="${id}">${esc(t('makeC'))}</button>` : '') + (inXI && S.vc !== id && S.cap !== id ? `<button class="btn" data-m="vc" data-id="${id}">${esc(t('makeV'))}</button>` : '');
-  else { const a = canAct(p); if (a?.ok) acts = `<button class="btn pri" data-m="act" data-id="${id}">${esc(V.out ? t('bringIn', { n: byId.get(V.out).web }) : t('addSquad'))}</button>`; }
+  else { const a = canAct(p); if (a?.ok) acts = `<button class="btn pri" data-m="act" data-id="${id}">${esc(V.out ? t('bringIn', { n: byId.get(V.out).web }) : t('addSquad'))}</button>`; else if (a) acts = `<span class="lbl">${esc(a.why)}</span>`; }
   const nw = p.news ? `<p class="news ${['i', 's', 'u', 'n'].includes(p.status) ? 'bad' : ''}">${esc(p.news)}</p>` : '';
-  const rec = p.r_games ? `<p class="lbl" style="margin:6px 0 0">${esc(t('recent', { g: p.r_games, s: p.r_starts, m: p.r_min }))}</p>` : '';
-  openModal(`<div class="ph">${shirt(p.team, p.pos === 'GK')}<div><h2 id="mTitle">${esc(p.web)}</h2><p>${esc(p.name)} · ${esc(tm?.name)} · ${esc(posL(p.pos))} · ${money(p.price)} ${rateChip(p)}</p></div></div>${nw}
-    <div class="sg"><div><small>${esc(t('predGw', { g: NEXT }))}</small><b>${f1(p.xp1)}</b></div><div><small>${esc(t('pred5'))}</small><b>${f1(p.xp5)}</b></div><div><small>${esc(t('chance60'))}</small><b>${Math.round(p.p60 * 100)}%</b></div><div><small>${esc(t('c.tp'))}</small><b>${p.tp}</b></div><div><small>${esc(t('c.form'))}</small><b>${f1(p.form)}</b></div><div><small>${esc(t('c.sel'))}</small><b>${f1(p.sel)}%</b></div></div>${rec}
-    <div class="sec">${esc(t('fixPts'))}</div><div class="strip">${strip}</div>${acts ? `<div class="acts">${acts}</div>` : ''}
-    ${stats}<div class="sec">${esc(t('priceHist'))}</div>${spark(D.prices.history[id])}`);
+  const key = k => { const r = rankIn(p, k); return `<div><small>${esc(colL(k))}</small><b>${k === 'sel' ? f1(p.sel) + '%' : f1(p[k])}</b><em>${esc(t('rankOf', { r: r.r, n: r.n, p: posL(p.pos) }))}</em></div>`; };
+  const rec = (p.rec || []).slice(-5);
+  const mxp = Math.max(8, ...rec.map(r => r[1]));
+  const last = rec.length ? `<div class="form5">${rec.map(r => `<div class="fg"><i style="height:${Math.round(Math.max(22, r[1] / mxp * 96))}px" class="${r[1] >= 6 ? 'hi' : r[1] >= 3 ? 'mid' : 'lo'}"><b>${r[1]}</b></i><small>GW${r[0]}</small><small>${esc(short(r[3]))} ${r[4] ? 'H' : 'A'}</small><small>${esc(t('minShort', { m: r[2] }))}</small></div>`).join('')}</div>` : `<p class="empty">${esc(t('noRecent'))}</p>`;
+  const next5 = HZ.slice(0, 5).map(g => { const xs = gwFx(p.team, g); return `<div class="d${xs.length ? xs[0].d || 3 : 3}"><small>GW${g}</small>${xs.length ? esc(xs.map(fxLabel).join(' + ')) : esc(t('blank'))}<em>${f1(p.xp[g])} ${esc(t('pts'))}</em></div>`; }).join('');
+  let more = '';
+  if (full) {
+    const groups = [...new Set(COLS.map(c => c[1]))].filter(g => g !== 'Predictions');
+    more = `<div class="sg wide"><div><small>${esc(t('predGw', { g: NEXT }))}</small><b>${f1(p.xp1)}</b></div><div><small>${esc(t('pred5'))}</small><b>${f1(p.xp5)}</b></div><div><small>${esc(t('chance60'))}</small><b>${Math.round(p.p60 * 100)}%</b></div></div>` +
+      groups.map(g => `<div class="sec">${esc(t('g.' + g))}</div><div class="sg">${COLS.filter(c => c[1] === g).map(c => `<div><small>${esc(colL(c[0]))}</small><b>${fmt(c[0], p[c[0]])}</b></div>`).join('')}</div>`).join('') +
+      `<div class="sec">${esc(t('priceHist'))}</div>${spark(D.prices.history[id])}`;
+  }
+  openModal(`<div class="ph" style="--club:${(KIT[short(p.team)] || {}).b || '#555'}">${shirt(p.team)}<div><h2 id="mTitle">${esc(p.web)}</h2><p>${esc(tm?.name)} · ${esc(posL(p.pos))} · ${money(p.price)} ${rateChip(p)}</p></div></div>${nw}
+    ${acts ? `<div class="acts top">${acts}</div>` : ''}
+    <div class="sec">${esc(t('keyStats'))}</div><div class="sg keys">${key('ppg')}${key('form')}${key('sel')}<div><small>${esc(t('predGw', { g: NEXT }))}</small><b>${f1(p.xp1)}</b><em>${esc(t('rankOf', { ...rankIn(p, 'xp1'), p: posL(p.pos) }).replace('{r}', ''))}</em></div></div>
+    <div class="sec">${esc(t('lastGames'))}</div>${last}
+    <div class="sec">${esc(t('next5'))}</div><div class="strip">${next5}</div>
+    ${more}
+    <div class="acts center"><button class="btn ${full ? '' : 'dark'}" data-m="${full ? 'less' : 'full'}" data-id="${id}">${esc(full ? t('lessProfile') : t('fullProfile'))}</button></div>`);
+  if (full) $('.sheet').scrollIntoView?.({ block: 'start' });
 }
 $('#mBody').addEventListener('click', e => {
   const b = e.target.closest('[data-m]'); if (!b) return;
   const id = +b.dataset.id, k = b.dataset.m, p = byId.get(id);
+  if (k === 'full' || k === 'less') return openPlayer(id, k === 'full');
   closeModal();
   if (k === 'act') return doAct(id);
   if (k === 'remove') { snap(); S.squad = S.squad.filter(i => i !== id); S.bank = Math.round((S.bank + p.price) * 10) / 10; saveTeam(); drawTeam(); return toast(t('tRemoved', { n: p.web })); }
@@ -507,15 +575,32 @@ function outcome(xh, xa) {
   for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const p = pois(i, xh) * pois(j, xa); if (i > j) h += p; else if (i === j) d += p; else a += p; if (p > best[2]) best = [i, j, p]; }
   return { h, d, a, score: best };
 }
+function matchHeat(f) { return D.players.filter(p => p.team === f.h || p.team === f.a).reduce((s, p) => s + p.sel, 0); }
 function renderFixtures() {
   FGW = FGW && HZ.includes(FGW) ? FGW : HZ[0];
   const fx = D.fixtures.filter(f => f.gw === FGW).sort((a, b) => (a.ko || '').localeCompare(b.ko || ''));
   const days = []; fx.forEach(f => { const d = fmtDay(f.ko); let g = days.find(x => x[0] === d); if (!g) days.push(g = [d, []]); g[1].push(f); });
   const clubs = D.teams.map(x => x.id).sort((a, b) => avgD(a, TN) - avgD(b, TN));
+  const open = fx.filter(f => !f.fin);
+  const hero = open.length ? open.reduce((a, b) => matchHeat(b) > matchHeat(a) ? b : a) : null;
+  const pct = v => Math.round(v * 100);
+  const row = f => { const o = outcome(f.xh, f.xa); const kc = id => { const k = KIT[short(id)] || { b: '#888', c: '#888' }; return /^#f{3}(f{3})?$/i.test(k.b) ? k.c : k.b; };
+    return `<button class="mrow" data-fx="${f.id}" style="--h:${kc(f.h)};--a:${kc(f.a)}">
+      <span class="mt">${f.fin ? `<b class="ftag">${esc(t('ft'))}</b>` : `<b>${fmtKo(f.ko)}</b>`}</span>
+      <span class="mteams2"><span class="mside">${shirt(f.h)}<span class="mname">${esc(T.get(f.h).name)}</span><b class="mg">${f.fin ? f.hs : o.score[0]}</b></span><span class="mside">${shirt(f.a)}<span class="mname">${esc(T.get(f.a).name)}</span><b class="mg">${f.fin ? f.as : o.score[1]}</b></span></span>
+      <span class="mprob" aria-label="${esc(t('homeWin'))} ${pct(o.h)}%, ${esc(t('draw'))} ${pct(o.d)}%, ${esc(t('awayWin'))} ${pct(o.a)}%"><span class="pbar"><i style="width:${pct(o.h)}%;background:var(--h)"></i><i style="width:${pct(o.d)}%" class="dr"></i><i style="width:${pct(o.a)}%;background:var(--a)"></i></span><small>${pct(o.h)}% · ${pct(o.d)}% · ${pct(o.a)}%</small></span>
+      <span class="mgo"><span class="mgt">${esc(t('seePred'))}</span> <span aria-hidden="true">›</span></span></button>`; };
+  let heroHtml = '';
+  if (hero) { const o = outcome(hero.xh, hero.xa); const kc = id => { const k = KIT[short(id)] || { b: '#888', c: '#888' }; return /^#f{3}(f{3})?$/i.test(k.b) ? k.c : k.b; };
+    heroHtml = `<button class="hero" data-fx="${hero.id}" style="--h:${kc(hero.h)};--a:${kc(hero.a)}"><span class="htag">${esc(t('matchWeek'))}</span>
+      <span class="hteam">${shirt(hero.h)}<b>${esc(T.get(hero.h).name)}</b></span>
+      <span class="hmid"><small>${esc(fmtDay(hero.ko))} · ${fmtKo(hero.ko)}</small><span class="hsc">${o.score[0]} – ${o.score[1]}</span><small>${esc(t('likely'))}</small><span class="pbar big"><i style="width:${pct(o.h)}%;background:var(--h)"></i><i style="width:${pct(o.d)}%" class="dr"></i><i style="width:${pct(o.a)}%;background:var(--a)"></i></span><small>${esc(t('homeWin'))} ${pct(o.h)}% · ${esc(t('draw'))} ${pct(o.d)}% · ${esc(t('awayWin'))} ${pct(o.a)}%</small><span class="btn pri">${esc(t('seePred'))} ›</span></span>
+      <span class="hteam">${shirt(hero.a)}<b>${esc(T.get(hero.a).name)}</b></span></button>`; }
   $('#app').innerHTML = `<div class="predictor"><span class="excl big">${esc(t('exclusive'))}</span><div><h2><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z"/></svg> ${esc(t('predictor'))}</h2><p>${esc(t('predictorText'))}</p></div></div>
   <div class="head"><div><h1>${esc(t('fxTitle'))}</h1><p>${esc(t('fxSub'))}</p></div><div class="seg" id="gwSeg">${HZ.map(g => `<button data-g="${g}" aria-pressed="${g === FGW}">GW${g}</button>`).join('')}</div></div>
-  ${days.map(([d, fs]) => `<h2 class="day">${esc(d)}</h2><div class="matches">${fs.map(f => { const o = outcome(f.xh, f.xa); return `<button class="match" data-fx="${f.id}"><span class="tm">${shirt(f.h)}${esc(short(f.h))}</span><span><span class="tme">${f.fin ? esc(t('ft')) : fmtKo(f.ko)}</span><br><span class="sc">${f.fin ? `${f.hs} – ${f.as}` : `${o.score[0]} – ${o.score[1]}`}</span><br><small>${esc(f.fin ? t('final') : t('likely'))}</small></span><span class="tm">${shirt(f.a)}${esc(short(f.a))}</span><span class="hint">${esc(t('clickMatch'))}</span></button>`; }).join('')}</div>`).join('') || `<p class="empty">${esc(t('noFx'))}</p>`}
-  <div class="head" style="margin-top:32px"><div><h2 style="font-size:26px">${esc(t('fdrTitle'))}</h2><p>${esc(t('fdrSub', { n: TN }))}</p></div><div class="seg" id="tnSeg">${[3, 5, HZ.length].filter((v, i, a) => a.indexOf(v) === i).map(n => `<button data-n="${n}" aria-pressed="${n === TN}">${esc(t('nextN', { n }))}</button>`).join('')}</div></div>
+  ${heroHtml}
+  ${days.map(([d, fs]) => `<h2 class="day"><span>${esc(d)}</span></h2><div class="mlist">${fs.map(row).join('')}</div>`).join('') || `<p class="empty">${esc(t('noFx'))}</p>`}
+  <div class="head" style="margin-top:32px"><div><h2 style="font-size:28px">${esc(t('fdrTitle'))}</h2><p>${esc(t('fdrSub', { n: TN }))}</p></div><div class="seg" id="tnSeg">${[3, 5, HZ.length].filter((v, i, a) => a.indexOf(v) === i).map(n => `<button data-n="${n}" aria-pressed="${n === TN}">${esc(t('nextN', { n }))}</button>`).join('')}</div></div>
   <div class="card scroll"><table class="tick"><thead><tr><th style="text-align:left">${esc(t('club'))}</th>${HZ.map(g => `<th>GW${g}</th>`).join('')}<th>${esc(t('avg'))}</th></tr></thead><tbody>${clubs.map(c => `<tr><td>${esc(T.get(c).name)}</td>${HZ.map((g, i) => { const xs = gwFx(c, g); return `<td><div class="d${xs[0]?.d || 3}" style="${i >= TN ? 'opacity:.35' : ''}">${xs.length ? esc(xs.map(x => short(x.opp) + (x.home ? ' (H)' : ' (A)')).join(' + ')) : esc(t('blank'))}</div></td>`; }).join('')}<td class="num">${f1(avgD(c, TN))}</td></tr>`).join('')}</tbody></table></div>`;
   $('#gwSeg').onclick = e => { const b = e.target.closest('button'); if (b) { FGW = +b.dataset.g; renderFixtures(); } };
   $('#tnSeg').onclick = e => { const b = e.target.closest('button'); if (b) { TN = +b.dataset.n; store.set('tn', TN); renderFixtures(); } };
@@ -565,26 +650,66 @@ function renderPrices() {
 
 /* ---------- view: news ---------- */
 let NMINE = store.get('nmine', false);
+function stories() {
+  const N = D.news, br = N.ban_rule || {}, out = [];
+  const fresh = at => { if (!at) return 1; const days = (Date.now() - Date.parse(at)) / 864e5; return days <= 7 ? 1.7 : days <= 21 ? 1 : days <= 45 ? .55 : .3; };
+  const add = (x, type, w, head, sub) => out.push({ id: x.id, team: x.team, pos: x.pos, type, score: w * fresh(x.at) * (num(x.sel) + 0.5), head, sub, at: x.at });
+  N.injured.forEach(x => add(x, 'out', 1, t('hOut', { n: x.web }), x.news));
+  N.doubtful.forEach(x => add(x, 'doubt', .85, t('hDoubt', { n: x.web, g: NEXT }), (x.chance != null ? t('chancePlay', { c: x.chance }) + ' ' : '') + String(x.news || '').replace(/\s*-\s*\d+% chance of playing\.?/i, '')));
+  N.suspended.forEach(x => add(x, 'susp', .95, t('hSusp', { n: x.web }), x.news || ''));
+  if (br.threshold) N.one_from_ban.forEach(x => add(x, 'ban', .35, t('hBan', { n: x.web }), t('banSub', { y: x.yc, g: br.until_gw })));
+  D.players.filter(p => p.cc_gw > 0).forEach(p => add({ ...p, sel: p.sel }, 'rise', .55, t('hRise', { n: p.web, m: money(p.price) }), t('sOwned', { p: f1(p.sel) })));
+  D.players.filter(p => p.cc_gw < 0).forEach(p => add({ ...p, sel: p.sel }, 'fall', .55, t('hFall', { n: p.web, m: money(p.price) }), t('sOwned', { p: f1(p.sel) })));
+  (N.notes || []).forEach(n => { const p = byId.get(n.player_id); out.push({ id: p?.id, team: p?.team, pos: p?.pos, type: 'note', score: 1e6, head: p ? p.web : t('notes'), sub: n.text, at: null }); });
+  return out.sort((a, b) => b.score - a.score);
+}
+const num = v => Number(v) || 0;
+const KIND = { out: 'kOut', doubt: 'kDoubt', susp: 'kSusp', ban: 'kBan', rise: 'kRise', fall: 'kFall', note: 'kNote' };
+function poster(x, size) {
+  const k = KIT[short(x.team)] || { b: '#2a4a3c', s: '#1b3329' };
+  return `<div class="poster ${size}" style="--pb:${k.b};--ps:${k.s === k.b ? k.c || '#fff' : k.s}">${x.team ? shirt(x.team) : ''}<span class="pname">${esc(x.id ? byId.get(x.id).web : '')}</span><span class="ptag t-${x.type}">${esc(t(KIND[x.type]))}</span></div>`;
+}
 function renderNews() {
-  const N = D.news, mine = new Set(S.squad);
-  const keep = x => !NMINE || mine.has(x.id);
-  const when = at => at ? ` <small>· ${esc(new Date(at).toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }))}</small>` : '';
-  const item = (x, line) => `<div class="nitem" data-open="${x.id}" role="button" tabindex="0">${shirt(x.team, x.pos === 'GK')}<p>${line}</p></div>`;
-  const sec = (title, tone, list, line) => { const L = list.filter(keep); return `<div class="card ncol"><h3>${esc(title)} <span class="chip ${tone}">${L.length}</span></h3>${L.map(x => item(x, line(x))).join('') || `<p class="empty">${esc(t('nobody'))}</p>`}</div>`; };
-  const nm = x => `<b>${esc(x.web)}</b> (${esc(short(x.team))})`;
-  const br = N.ban_rule || {};
-  const cleanNews = s => esc(String(s || '').replace(/\s*-\s*\d+% chance of playing\.?/i, ''));
-  $('#app').innerHTML = `<div class="head"><div><h1>${esc(t('newsTitle'))}</h1><p>${esc(t('newsSub'))}</p></div>
+  const mine = new Set(S.squad);
+  const L = stories().filter(x => !NMINE || (x.id && mine.has(x.id)));
+  const when = at => at ? ` · ${esc(new Date(at).toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }))}` : '';
+  const lead = L[0], mids = L.slice(1, 5), rest = L.slice(5, 60);
+  const art = (x, size) => `<article class="story ${size}" ${x.id ? `data-open="${x.id}" role="button" tabindex="0"` : ''}>${poster(x, size)}<div class="stext"><h3>${esc(x.head)}</h3><p>${esc(x.sub)}<small>${x.id ? ' · ' + esc(short(x.team)) : ''}${when(x.at)}</small></p></div></article>`;
+  $('#app').innerHTML = `<div class="head masthead"><div><h1>${esc(t('newsTitle'))}</h1><p>${esc(t('newsSub'))}</p></div>
     <label class="btn" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="nmine" ${NMINE ? 'checked' : ''}> ${esc(t('onlyMine'))}</label></div>
-  <div class="grid2">
-    ${sec(t('ruledOut'), 'r-avoid', N.injured, x => `${nm(x)} – ${esc(x.news)}${when(x.at)}`)}
-    ${sec(t('doubtful'), 'r-consider', N.doubtful, x => `${nm(x)} – ${x.chance != null ? `<b>${esc(t('chancePlay', { c: x.chance }))}</b> ` : ''}${cleanNews(x.news)}${when(x.at)}`)}
-    ${sec(t('suspended'), 'r-avoid', N.suspended, x => `${nm(x)} – ${esc(x.news || t('suspended'))}`)}
-    ${br.threshold ? sec(t('oneBan'), 'r-consider', N.one_from_ban, x => `${nm(x)} ${esc(t('banLine', { y: x.yc, g: br.until_gw }))}`) : ''}
-    <div class="card ncol"><h3>${esc(t('notes'))} <span class="chip r-buy">${N.notes.length}</span></h3>${N.notes.map(n => `<div class="nitem" style="cursor:default;grid-template-columns:1fr"><p>${n.player_id && byId.has(n.player_id) ? `<b>${esc(byId.get(n.player_id).web)}</b>: ` : ''}${esc(n.text)}${n.date ? ` <small>· ${esc(n.date)}</small>` : ''}</p></div>`).join('') || `<p class="empty">${esc(t('noNotes'))}</p>`}</div>
-  </div>`;
+  ${lead ? `<div class="paper">${art(lead, 'lead')}<div class="side">${mids.map(x => art(x, 'mid')).join('')}</div></div>
+  ${rest.length ? `<h2 class="day"><span>${esc(t('moreHeadlines'))}</span></h2><div class="heads">${rest.map(x => `<div class="hl" ${x.id ? `data-open="${x.id}" role="button" tabindex="0"` : ''}><span class="ptag t-${x.type}">${esc(t(KIND[x.type]))}</span>${x.team ? shirt(x.team) : ''}<p><b>${esc(x.head)}</b><small>${esc(x.sub)}</small></p></div>`).join('')}</div>` : ''}` : `<p class="empty">${esc(t('noNews'))}</p>`}`;
   $('#nmine').onchange = e => { NMINE = e.target.checked; store.set('nmine', NMINE); renderNews(); };
   $('#app').onclick = e => { const op = e.target.closest('[data-open]'); if (op) openPlayer(+op.dataset.open); };
+}
+
+/* ---------- festive effects ---------- */
+let fxLayer = null, fxTimer = null;
+function festiveMode(d = new Date()) {
+  const m = d.getMonth(), day = d.getDate();
+  if ((m === 11 && day >= 31) || (m === 0 && day <= 2)) return 'newyear';
+  if (m === 11 && day >= 1) return 'xmas';
+  return null;
+}
+function applyFestive() {
+  fxLayer?.remove(); fxLayer = null; clearInterval(fxTimer);
+  const mode = festiveMode();
+  document.body.classList.toggle('xmas', mode === 'xmas' && store.get('festive', true));
+  if (!mode || !store.get('festive', true) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  fxLayer = document.createElement('div'); fxLayer.className = 'festive'; fxLayer.setAttribute('aria-hidden', 'true');
+  if (mode === 'xmas') {
+    fxLayer.innerHTML = Array.from({ length: 36 }, () => { const sz = 3 + Math.random() * 5; return `<i style="left:${Math.random() * 100}%;width:${sz}px;height:${sz}px;animation-duration:${9 + Math.random() * 10}s,${3 + Math.random() * 3}s;animation-delay:-${Math.random() * 18}s,-${Math.random() * 3}s;opacity:${.45 + Math.random() * .5}"></i>`; }).join('');
+  } else {
+    const burst = () => {
+      if (document.hidden) return;
+      const x = 10 + Math.random() * 80, y = 10 + Math.random() * 35, col = ['#ffb627', '#ff5a3c', '#4cc9f0', '#7CFC9A', '#fff'][Math.floor(Math.random() * 5)];
+      const b = document.createElement('span'); b.className = 'burst'; b.style.cssText = `left:${x}%;top:${y}%;color:${col}`;
+      b.innerHTML = Array.from({ length: 14 }, (_, i) => `<b style="--a:${i * 360 / 14}deg"></b>`).join('');
+      fxLayer.appendChild(b); setTimeout(() => b.remove(), 1600);
+    };
+    burst(); fxTimer = setInterval(burst, 1400);
+  }
+  document.body.appendChild(fxLayer);
 }
 
 /* ---------- settings ---------- */
@@ -592,7 +717,9 @@ function openSettings() {
   const th = store.get('theme', 'auto');
   openModal(`<h2 id="mTitle" style="margin-bottom:16px">${esc(t('settings'))}</h2>
   <div class="sec">${esc(t('language'))}</div><div class="seg" id="setLang"><button data-v="en" aria-pressed="${LANG === 'en'}">English</button><button data-v="vi" aria-pressed="${LANG === 'vi'}">Tiếng Việt</button></div>
-  <div class="sec">${esc(t('theme'))}</div><div class="seg" id="setTheme">${['auto', 'light', 'dark'].map(v => `<button data-v="${v}" aria-pressed="${th === v}">${esc(t(v))}</button>`).join('')}</div>`);
+  <div class="sec">${esc(t('theme'))}</div><div class="seg" id="setTheme">${['auto', 'light', 'dark'].map(v => `<button data-v="${v}" aria-pressed="${th === v}">${esc(t(v))}</button>`).join('')}</div>
+  <div class="sec">${esc(t('festive'))}</div><div class="seg" id="setFest">${[[true, 'on'], [false, 'off']].map(([v, l]) => `<button data-v="${v}" aria-pressed="${store.get('festive', true) === v}">${esc(t(l))}</button>`).join('')}</div>`);
+  $('#setFest').onclick = e => { const b = e.target.closest('button'); if (!b) return; store.set('festive', b.dataset.v === 'true'); applyFestive(); openSettings(); };
   $('#setLang').onclick = e => { const b = e.target.closest('button'); if (!b) return; LANG = b.dataset.v; store.set('lang', LANG); applyStatic(); tick(); renderFooter(); route(); openSettings(); };
   $('#setTheme').onclick = e => { const b = e.target.closest('button'); if (!b) return; store.set('theme', b.dataset.v); applyTheme(); openSettings(); };
 }
@@ -618,7 +745,7 @@ function tick() {
 }
 function renderFooter() { $('#built').textContent = t('updated', { d: new Date(D.meta.built).toLocaleString(LOC()) }); }
 (async () => {
-  applyTheme(); applyStatic();
+  applyTheme(); applyStatic(); applyFestive();
   $('#app').innerHTML = `<p class="loading">${esc(t('loading'))}</p>`;
   try { await load(); }
   catch { $('#app').innerHTML = `<p class="loading">${esc(t('loadErr'))}</p>`; return; }

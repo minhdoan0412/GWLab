@@ -7,4 +7,6 @@ window.GWL_CONFIG = {
   proxyUrl: "",
   // Starting budget for a new squad, in £m.
   budget: 100.0,
+  // Shown in "About the creator" at the bottom of every page.
+  creator: "Minh Doan",
 };

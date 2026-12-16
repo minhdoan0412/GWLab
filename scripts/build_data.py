@@ -328,6 +328,8 @@ def main():
             if r_mins > 0:
                 xg90 = (1 - rw) * xg90 + rw * (r_xg / r_mins * 90)
                 xa90 = (1 - rw) * xa90 + rw * (r_xa / r_mins * 90)
+            p["rec"] = [[int(h.get("round", 0)), int(num(h.get("total_points"))), int(num(h.get("minutes"))),
+                         h.get("opponent_team"), 1 if h.get("was_home") else 0] for h in rows]
             p["r_min"] = int(r_mins)
             p["r_starts"] = int(r_starts)
             p["r_games"] = r_games
