@@ -11,7 +11,7 @@ window.GWL_CONFIG = {
   supabaseUrl: "",
   supabaseAnonKey: "",
   // Premium prices (US$) shown on the Premium page, the free trial length and free suggestions.
-  plans: { month: 2.99, year: 29.99, trialDays: 7, freeSuggestions: 2 },
+  plans: { month: 1.99, year: 15.99, trialDays: 7, freeSuggestions: 2 },
   // Payment links (e.g. Stripe Payment Links). Empty = "Notify me when payments open" (a waitlist) instead.
   checkout: { month: "", year: "" },
   // Starting budget for a new squad, in £m.

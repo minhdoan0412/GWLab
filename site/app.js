@@ -5,10 +5,28 @@ const C = window.GWL_CONFIG || {};
 const I18N = window.GWL_I18N || { en: {} };
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* Storage follows the visitor's privacy choice: accepted = kept in this browser (localStorage);
+   declined or not yet chosen = kept only for this visit (sessionStorage). The choice itself is always remembered. */
+const CONSENT_V = 1;
+function consent() { try { const c = JSON.parse(localStorage.getItem('gwl.consent')); return c && c.v === CONSENT_V ? c.ok : null; } catch { return null; } }
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('gwl.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('gwl.' + k, JSON.stringify(v)); } catch {} },
+  get(k, d) {
+    try {
+      let v = sessionStorage.getItem('gwl.' + k);
+      if (consent() === true || (v == null && consent() === null)) v = localStorage.getItem('gwl.' + k) ?? v;
+      return v == null ? d : JSON.parse(v);
+    } catch { return d; }
+  },
+  set(k, v) { try { (consent() === true ? localStorage : sessionStorage).setItem('gwl.' + k, JSON.stringify(v)); } catch {} },
 };
+function setConsent(ok) {
+  try {
+    const keys = s => Object.keys(s).filter(k => k.startsWith('gwl.') && k !== 'gwl.consent');
+    if (ok) { keys(sessionStorage).forEach(k => { localStorage.setItem(k, sessionStorage.getItem(k)); sessionStorage.removeItem(k); }); }
+    else { keys(localStorage).forEach(k => { sessionStorage.setItem(k, localStorage.getItem(k)); localStorage.removeItem(k); }); }
+    localStorage.setItem('gwl.consent', JSON.stringify({ v: CONSENT_V, ok, at: new Date().toISOString() }));
+  } catch {}
+}
 
 /* ---------- language & theme ---------- */
 let LANG = store.get('lang', (navigator.language || '').toLowerCase().startsWith('vi') ? 'vi' : 'en');
@@ -740,7 +758,7 @@ function applyFestive() {
 
 
 /* ---------- accounts & Premium (Supabase: Google / Facebook sign-in) ---------- */
-const PLAN = Object.assign({ month: 2.99, year: 29.99, trialDays: 7, freeSuggestions: 2 }, C.plans || {});
+const PLAN = Object.assign({ month: 1.99, year: 15.99, trialDays: 7, freeSuggestions: 2 }, C.plans || {});
 const lockSvg = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>';
 const paidUntil = () => Date.parse(ACC.prof?.premium_until || 0) || 0;
 const trialUntil = () => Date.parse(ACC.prof?.trial_ends_at || 0) || 0;
@@ -812,6 +830,7 @@ $('#acct').onclick = () => ACC.user ? openAccount() : openSignIn();
 const G_LOGO = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2A11.9 11.9 0 0 1 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3a12 12 0 0 1-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 const F_LOGO = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#fff" d="M13.5 22v-8.2h2.8l.4-3.2h-3.2V8.5c0-.9.3-1.6 1.6-1.6h1.7V4.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3v2.4H7.3v3.2h2.8V22z"/></svg>';
 function openSignIn(why) {
+  if (consent() !== true) return showConsent(t('cNeed'), () => openSignIn(why));
   openModal(`<div class="auth">
     <div class="authmark" aria-hidden="true">${$('.mark svg').outerHTML}</div>
     <h2 id="mTitle">${esc(t('signInTitle'))}</h2>
@@ -939,6 +958,29 @@ function priceBar() {
   $('.nav').after(bar);
 }
 
+/* ---------- privacy choice (Accept / Decline) ---------- */
+function showConsent(note, then) {
+  $('#consent')?.remove();
+  const c = document.createElement('div');
+  c.id = 'consent'; c.className = 'consent'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-labelledby', 'cTitle');
+  const cur = consent();
+  c.innerHTML = `<div class="cin"><div class="ctext"><b id="cTitle">${esc(t('cTitle'))}</b>
+    ${note ? `<p class="cnote">${esc(note)}</p>` : ''}<p>${esc(t('cText'))} <a href="legal.html#terms" target="_blank" rel="noopener">${esc(t('terms'))}</a> · <a href="legal.html#privacy" target="_blank" rel="noopener">${esc(t('privacy'))}</a></p>
+    <p class="cmuted">${esc(t('cDecline'))}${cur != null ? ' ' + esc(t(cur ? 'cNowYes' : 'cNowNo')) : ''}</p></div>
+    <div class="cbtn"><button class="btn" data-c="no">${esc(t('decline'))}</button><button class="btn pri" data-c="yes">${esc(t('accept'))}</button></div></div>`;
+  c.onclick = async e => {
+    const b = e.target.closest('[data-c]'); if (!b) return;
+    const ok = b.dataset.c === 'yes';
+    setConsent(ok); c.remove();
+    if (!ok && ACC.user && ACC.sb) { await ACC.sb.auth.signOut(); await setUser(null); route(); }
+    toast(t(ok ? 'tAccepted' : 'tDeclined'));
+    if (ok && then) then();
+  };
+  document.body.appendChild(c);
+  c.querySelector('[data-c="yes"]').focus({ preventScroll: true });
+}
+$('#privSet').onclick = e => { e.preventDefault(); showConsent(); };
+
 /* ---------- settings ---------- */
 function openSettings() {
   const th = store.get('theme', 'auto');
@@ -985,6 +1027,7 @@ function renderFooter() { $('#built').textContent = t('updated', { d: new Date(D
   tick(); setInterval(tick, 30000);
   const ref = new URLSearchParams(location.search).get('ref') || new URLSearchParams(location.search).get('utm_source'); if (ref) store.set('src', ref.slice(0, 40));
   window.addEventListener('hashchange', route); route();
+  if (consent() === null) setTimeout(() => showConsent(), 600);
   initAccounts().then(() => { if (ACC.user) route(); });
 })();
 })();

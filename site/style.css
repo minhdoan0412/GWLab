@@ -459,3 +459,17 @@ table.stats{width:100%;border-collapse:collapse;font-size:13.5px}
 .pricebar button{margin-left:auto;border:0;background:none;font-size:20px;line-height:1;color:inherit;cursor:pointer}
 .foot .legal a{color:inherit}
 @media(max-width:600px){.acct{padding:0 10px;font-size:12.5px}.plans{grid-template-columns:1fr}.plan .tag{top:-10px}}
+
+/* privacy choice banner */
+.consent{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;width:min(860px,calc(100% - 24px));background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.28);animation:cUp .35s cubic-bezier(.2,.9,.3,1) both}
+.consent .cin{display:flex;gap:18px;align-items:center;padding:16px 18px;flex-wrap:wrap}
+.consent .ctext{flex:1 1 420px}
+.consent b{font-family:var(--disp);font-size:22px}
+.consent p{margin:4px 0 0;font-size:14px}
+.consent .cmuted{color:var(--mute);font-size:13px}
+.consent .cnote{font-weight:700;color:var(--acc)}
+.consent .cbtn{display:flex;gap:8px;flex:0 0 auto}
+.consent .cbtn .btn{min-width:110px}
+@keyframes cUp{from{opacity:0;transform:translate(-50%,24px)}}
+@media(max-width:600px){.consent{bottom:8px}.consent .cbtn{width:100%}.consent .cbtn .btn{flex:1}}
+@media(prefers-reduced-motion:reduce){.consent{animation:none}}
