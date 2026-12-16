@@ -1,4 +1,4 @@
-/* Gameweek Lab front end. Plain JavaScript, no build step. */
+/* GWLab front end. Plain JavaScript, no build step. */
 (() => {
 'use strict';
 const C = window.GWL_CONFIG || {};
@@ -189,6 +189,8 @@ function optimise(fixed, budget) {
 }
 function cleanTeam(o) {
   if (!o || !Array.isArray(o.squad) || o.squad.length > 15 || !o.squad.every(i => byId.has(i))) return null;
+  // A saved team must name the same players as today's data (ids from older or sample data point at other players)
+  if (o.squad.length && (!Array.isArray(o.names) || o.names.length !== o.squad.length || o.squad.some((i, k) => byId.get(i).web !== o.names[k]))) return null;
   const c = {}; for (const i of o.squad) { const p = byId.get(i); c[p.pos] = (c[p.pos] || 0) + 1; if (c[p.pos] > QUOTA[p.pos]) return null; }
   const full = o.squad.length === 15;
   const xi = full ? (o.xi || []).filter(i => o.squad.includes(i)) : [];
@@ -196,7 +198,7 @@ function cleanTeam(o) {
   return { squad: o.squad, xi, cap: xi.includes(o.cap) ? o.cap : xi[0] || null, vc: xi.includes(o.vc) ? o.vc : xi[1] || null, bank: Number.isFinite(+o.bank) ? +o.bank : (C.budget || 100),
     ft: Math.max(0, Math.min(5, +o.ft || 0)), base: Array.isArray(o.base) && o.base.every(i => byId.has(i)) ? o.base : (full ? o.squad : []), bb: !!o.bb, gw: o.gw || NEXT, name: o.name || '', fromSuggest: !!o.fromSuggest && full };
 }
-const saveTeam = () => store.set('team', S);
+const saveTeam = () => store.set('team', { ...S, names: S.squad.map(i => byId.get(i).web) });
 function snap() { hist.push(JSON.stringify(S)); if (hist.length > 60) hist.shift(); if (S) S.fromSuggest = false; }
 const clubCount = (team, except) => S.squad.filter(i => i !== except && byId.get(i).team === team).length;
 const benchOf = () => S.squad.filter(i => !S.xi.includes(i)).sort((a, b) => (byId.get(a).pos === 'GK' ? -1 : 0) - (byId.get(b).pos === 'GK' ? -1 : 0));
@@ -475,7 +477,7 @@ async function importTeam() {
     if (squad.length !== 15) throw new Error('squad');
     snap();
     S = cleanTeam({ squad, xi: picks.picks.filter(x => x.position <= 11).map(x => x.element), cap: picks.picks.find(x => x.is_captain)?.element, vc: picks.picks.find(x => x.is_vice_captain)?.element,
-      bank: (picks.entry_history?.bank ?? 0) / 10, ft: 1, base: squad, gw: NEXT, name: entry.name || '' }) || S;
+      bank: (picks.entry_history?.bank ?? 0) / 10, ft: 1, base: squad, gw: NEXT, name: entry.name || '', names: squad.map(i => byId.get(i).web) }) || S;
     saveTeam(); drawTeam(); toast(t('tLoaded', { n: entry.name || '' }));
   } catch { toast(t('tLoadErr'), 1); }
   finally { btn.disabled = false; }

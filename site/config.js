@@ -1,7 +1,7 @@
 // Site settings. Edit these after you deploy.
 window.GWL_CONFIG = {
   // Name shown in the header and page title.
-  siteName: "Gameweek Lab",
+  siteName: "GWLab",
   // URL of your Cloudflare Worker (see worker/README in the repo), e.g. "https://fpl-proxy.yourname.workers.dev".
   // Leave empty to switch off "Load my team by ID"; visitors can still build a team by hand.
   proxyUrl: "",

@@ -1,4 +1,4 @@
-# Gameweek Lab
+# GWLab
 
 A Fantasy Premier League website. Visitors can:
 
