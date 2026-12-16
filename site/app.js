@@ -33,6 +33,7 @@ const money = v => '£' + Number(v).toFixed(1) + 'm';
 const big = v => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? Math.round(v / 1e3) + 'K' : String(v);
 
 /* ---------- data ---------- */
+const ACC = { on: !!(C.supabaseUrl && C.supabaseAnonKey), sb: null, user: null, prof: null };
 let D, T = new Map(), byId = new Map(), FXT = new Map(), HZ = [], NEXT = 1;
 async function getJSON(name) {
   const r = await fetch('data/' + name + '.json', { cache: 'no-cache' });
@@ -42,7 +43,7 @@ async function getJSON(name) {
 async function load() {
   const [meta, teams, players, fixtures, news, prices] = await Promise.all(['meta', 'teams', 'players', 'fixtures', 'news', 'prices'].map(getJSON));
   D = { meta, teams, players, fixtures, news, prices };
-  D.suggest = await getJSON('suggestion').catch(() => null);
+  D.suggest = ACC.on ? null : await getJSON('suggestion').catch(() => null);
   teams.forEach(x => T.set(x.id, x));
   players.forEach(p => byId.set(p.id, p));
   HZ = meta.horizon; NEXT = meta.next_gw;
@@ -198,7 +199,9 @@ function cleanTeam(o) {
   return { squad: o.squad, xi, cap: xi.includes(o.cap) ? o.cap : xi[0] || null, vc: xi.includes(o.vc) ? o.vc : xi[1] || null, bank: Number.isFinite(+o.bank) ? +o.bank : (C.budget || 100),
     ft: Math.max(0, Math.min(5, +o.ft || 0)), base: Array.isArray(o.base) && o.base.every(i => byId.has(i)) ? o.base : (full ? o.squad : []), bb: !!o.bb, gw: o.gw || NEXT, name: o.name || '', fromSuggest: !!o.fromSuggest && full };
 }
-const saveTeam = () => store.set('team', { ...S, names: S.squad.map(i => byId.get(i).web) });
+const teamBlob = () => ({ ...S, names: S.squad.map(i => byId.get(i).web) });
+let syncT;
+const saveTeam = () => { store.set('team', teamBlob()); if (ACC.user && ACC.sb) { clearTimeout(syncT); syncT = setTimeout(() => ACC.sb.from('profiles').update({ team: teamBlob() }).eq('id', ACC.user.id).then(() => {}), 1500); } };
 function snap() { hist.push(JSON.stringify(S)); if (hist.length > 60) hist.shift(); if (S) S.fromSuggest = false; }
 const clubCount = (team, except) => S.squad.filter(i => i !== except && byId.get(i).team === team).length;
 const benchOf = () => S.squad.filter(i => !S.xi.includes(i)).sort((a, b) => (byId.get(a).pos === 'GK' ? -1 : 0) - (byId.get(b).pos === 'GK' ? -1 : 0));
@@ -366,11 +369,11 @@ function canSwap(a, b) {
   return validXI(S.xi.map(i => i === a ? b : i === b ? a : i));
 }
 function renderTeam() {
-  const canImport = !!(C.proxyUrl || '').trim();
+  const canImport = !!(C.proxyUrl || '').trim(), locked = ACC.on && !isPrem();
   $('#app').innerHTML = `
   <div class="head"><div><h1 id="tTitle"></h1><p id="tSub"></p></div></div>
-  <div class="import${canImport ? '' : ' soon'}"><div class="imtext"><h2><span class="excl big">${esc(t('exclusive'))}</span> ${esc(t('importTitle'))}</h2><p>${esc(t('importText'))}</p><small>${esc(t('importHow'))}</small></div>
-    <div class="loadbar"><input id="fplId" type="text" inputmode="numeric" placeholder="${esc(t('idPh'))}" aria-label="${esc(t('idPh'))}" ${canImport ? '' : 'disabled'}><button class="btn pri" id="importBtn" ${canImport ? '' : 'disabled'}>${esc(canImport ? t('load') : t('importSoon'))}</button></div></div>
+  <div class="import${canImport ? '' : ' soon'}"><div class="imtext"><h2><span class="excl big">${esc(t('exclusive'))}</span> ${esc(t('importTitle'))}${ACC.on ? ` <span class="ptag prem">${lockSvg} Premium</span>` : ''}</h2><p>${esc(t('importText'))}</p><small>${esc(t('importHow'))}</small></div>
+    <div class="loadbar">${locked ? `<button class="btn pri" id="unlockImport">${esc(t('unlock'))}</button>` : `<input id="fplId" type="text" inputmode="numeric" placeholder="${esc(t('idPh'))}" aria-label="${esc(t('idPh'))}" ${canImport ? '' : 'disabled'}><button class="btn pri" id="importBtn" ${canImport ? '' : 'disabled'}>${esc(canImport ? t('load') : t('importSoon'))}</button>`}</div></div>
   <div class="kpis">
     <div class="kpi"><small>${esc(t('bank'))}</small><b>£<input id="bank" type="number" step="0.1" inputmode="decimal" aria-label="${esc(t('bank'))}"></b></div>
     <div class="kpi"><small>${esc(t('value'))}</small><b id="kVal"></b></div>
@@ -397,7 +400,8 @@ function renderTeam() {
   $('#segShow').onclick = e => { const b = e.target.closest('button'); if (!b) return; V.show = b.dataset.s; store.set('show', V.show); $('#segShow').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawTeam(); };
   $('#gwStrip').onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; V.g = b.dataset.g != null ? +b.dataset.g : Math.max(0, Math.min(HZ.length - 1, V.g + +b.dataset.gs)); drawTeam(); };
   $('#bank').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { S.bank = Math.round(v * 10) / 10; saveTeam(); drawTeam(); } };
-  $('#importBtn').onclick = importTeam;
+  if ($('#importBtn')) $('#importBtn').onclick = importTeam;
+  if ($('#unlockImport')) $('#unlockImport').onclick = () => ACC.user ? openPremium('import') : openSignIn('import');
   $('#app').onclick = onTeamClick;
   drawTeam(true);
 }
@@ -419,10 +423,11 @@ function drawTeam(intro) {
   pitch.classList.toggle('intro', !!intro);
   const w = WIN();
   $('#gwStrip').innerHTML = `<button class="arr" data-gs="-1" ${V.g ? '' : 'disabled'} aria-label="${esc(t('prevGw'))}">‹</button><div class="gws">${HZ.map((g, i) => `<button data-g="${i}" class="${w.includes(g) ? 'in' : ''}${i === V.g ? ' first' : ''}${i === V.g + w.length - 1 ? ' last' : ''}" aria-pressed="${w.includes(g)}"><b>GW${g}</b><small>${esc(GWDATE(g))}</small></button>`).join('')}</div><button class="arr" data-gs="1" ${V.g < HZ.length - 1 ? '' : 'disabled'} aria-label="${esc(t('nextGw'))}">›</button>`;
-  $('#gwStrip .first')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  { const f = $('#gwStrip .first'), c = $('#gwStrip .gws'); // scroll the strip sideways only, never the page
+    if (f && c && (f.offsetLeft < c.scrollLeft || f.offsetLeft + f.offsetWidth > c.scrollLeft + c.clientWidth)) c.scrollLeft = f.offsetLeft - 8; }
   $('#actBar').innerHTML = full
-    ? `<button class="btn" data-ta="best">${esc(t('bestXI'))}</button><button class="btn ${S.bb ? 'on' : ''}" data-ta="bb" aria-pressed="${S.bb}">${esc(t('bb'))}</button>${D.suggest ? `<button class="btn" data-ta="suggest">${esc(t('suggest'))}</button>` : ''}<span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="reset">${esc(t('reset'))}</button><button class="btn" data-ta="clear">${esc(t('clear'))}</button>`
-    : `${D.suggest ? `<button class="btn pri" data-ta="suggest"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z"/></svg> ${esc(t('suggest'))}</button>` : ''}<button class="btn" data-ta="auto">${esc(t('autoFill'))}</button><span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="clear" ${S.squad.length ? '' : 'disabled'}>${esc(t('clear'))}</button>`;
+    ? `<button class="btn" data-ta="best">${esc(t('bestXI'))}</button><button class="btn ${S.bb ? 'on' : ''}" data-ta="bb" aria-pressed="${S.bb}">${esc(t('bb'))}</button>${D.suggest || ACC.on ? `<button class="btn" data-ta="suggest">${esc(t('suggest'))}${sugBadge()}</button>` : ''}${ACC.prof?.is_admin ? `<button class="btn" data-ta="publish">${esc(t('publish'))}</button>` : ''}<span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="reset">${esc(t('reset'))}</button><button class="btn" data-ta="clear">${esc(t('clear'))}</button>`
+    : `${D.suggest || ACC.on ? `<button class="btn pri" data-ta="suggest"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z"/></svg> ${esc(t('suggest'))}${sugBadge()}</button>` : ''}<button class="btn" data-ta="auto">${esc(t('autoFill'))}</button><span class="sp"></span><button class="btn" data-ta="undo" ${hist.length ? '' : 'disabled'}>${esc(t('undo'))}</button><button class="btn" data-ta="clear" ${S.squad.length ? '' : 'disabled'}>${esc(t('clear'))}</button>`;
   const val = S.squad.reduce((s, i) => s + byId.get(i).price, 0) + S.bank;
   if (document.activeElement?.id !== 'bank') $('#bank').value = S.bank.toFixed(1);
   $('#bank').style.color = S.bank < 0 ? 'var(--avoid)' : '';
@@ -440,6 +445,15 @@ function drawTeam(intro) {
   $('#kP5').textContent = f1(teamPts('xp5') - hit);
   TB.team?.draw();
 }
+function applySuggestion(sg) {
+  if (!sg) return;
+  const sq = sg.squad.filter(i => byId.has(i)); if (sq.length !== 15) return toast(t('tLoadErr'), 1);
+  const budget = S.squad.reduce((s, i) => s + byId.get(i).price, 0) + S.bank;
+  snap();
+  S = { ...emptyTeam(), squad: sq, xi: validXI(sg.xi) ? [...sg.xi] : bestXI(sq), cap: sg.cap, vc: sg.vc, bank: Math.round((Math.max(budget, C.budget || 100) - sq.reduce((s, i) => s + byId.get(i).price, 0)) * 10) / 10, base: [...sq], fromSuggest: true };
+  if (!S.xi.includes(S.cap)) setCaptains();
+  saveTeam(); drawTeam(); toast(t('tSuggest'));
+}
 function onTeamClick(e) {
   const g = e.target.closest('[data-slot]');
   if (g) { V.slotPos = g.dataset.slot; TB.team.setPos(V.slotPos); TB.team.draw(); if (innerWidth < 1100) $('#tbTeam').scrollIntoView({ behavior: 'smooth' }); return; }
@@ -450,14 +464,10 @@ function onTeamClick(e) {
   if (k === 'best') { snap(); S.xi = bestXI(S.squad); setCaptains(); saveTeam(); drawTeam(); toast(t('tBest', { g: NEXT })); }
   if (k === 'undo') { const h = hist.pop(); if (h) { S = JSON.parse(h); V.out = null; V.swap = false; saveTeam(); drawTeam(); toast(t('tUndone')); } }
   if (k === 'clear') { snap(); S = emptyTeam(); V.out = null; V.slotPos = null; saveTeam(); drawTeam(); toast(t('tCleared')); }
+  if (k === 'publish') return openPublish();
   if (k === 'suggest') {
-    const sg = D.suggest; if (!sg) return;
-    const sq = sg.squad.filter(i => byId.has(i)); if (sq.length !== 15) return toast(t('tLoadErr'), 1);
-    const budget = S.squad.reduce((s, i) => s + byId.get(i).price, 0) + S.bank;
-    snap();
-    S = { ...emptyTeam(), squad: sq, xi: validXI(sg.xi) ? [...sg.xi] : bestXI(sq), cap: sg.cap, vc: sg.vc, bank: Math.round((Math.max(budget, C.budget || 100) - sq.reduce((s, i) => s + byId.get(i).price, 0)) * 10) / 10, base: [...sq], fromSuggest: true };
-    if (!S.xi.includes(S.cap)) setCaptains();
-    saveTeam(); drawTeam(); return toast(t('tSuggest'));
+    if (ACC.on) return suggestFromServer();
+    return applySuggestion(D.suggest);
   }
   if (k === 'auto') {
     const budget = S.bank + S.squad.reduce((s, i) => s + byId.get(i).price, 0);
@@ -480,7 +490,8 @@ async function importTeam() {
   const btn = $('#importBtn');
   try {
     btn.disabled = true;
-    const get = u => fetch(u).then(r => r.ok ? r.json() : Promise.reject(r.status));
+    const tok = ACC.sb ? (await ACC.sb.auth.getSession()).data.session?.access_token : null;
+    const get = u => fetch(u, tok ? { headers: { Authorization: 'Bearer ' + tok } } : {}).then(r => r.ok ? r.json() : Promise.reject(r.status));
     const [entry, picks] = await Promise.all([get(`${base}/api/entry/${id}/`), get(`${base}/api/entry/${id}/event/${gw}/picks/`)]);
     const squad = picks.picks.map(x => x.element).filter(i => byId.has(i));
     if (squad.length !== 15) throw new Error('squad');
@@ -522,6 +533,7 @@ function openPlayer(id, full) {
   else if (mine) acts = `<button class="btn pri" data-m="out" data-id="${id}">${esc(t('transferOut'))}</button><button class="btn" data-m="swap" data-id="${id}">${esc(inXI ? t('toBench') : t('toXI'))}</button>` +
       (inXI && S.cap !== id ? `<button class="btn" data-m="cap" data-id="${id}">${esc(t('makeC'))}</button>` : '') + (inXI && S.vc !== id && S.cap !== id ? `<button class="btn" data-m="vc" data-id="${id}">${esc(t('makeV'))}</button>` : '');
   else { const a = canAct(p); if (a?.ok) acts = `<button class="btn pri" data-m="act" data-id="${id}">${esc(V.out ? t('bringIn', { n: byId.get(V.out).web }) : t('addSquad'))}</button>`; else if (a) acts = `<span class="lbl">${esc(a.why)}</span>`; }
+  if (ACC.on) acts += `<button class="btn" data-m="watch" data-id="${id}">${watching(id) ? '★ ' + esc(t('watching')) : '☆ ' + esc(t('watch'))}</button>`;
   const nw = p.news ? `<p class="news ${['i', 's', 'u', 'n'].includes(p.status) ? 'bad' : ''}">${esc(p.news)}</p>` : '';
   const key = k => { const r = rankIn(p, k); return `<div><small>${esc(colL(k))}</small><b>${k === 'sel' ? f1(p.sel) + '%' : f1(p[k])}</b><em>${esc(t('rankOf', { r: r.r, n: r.n, p: posL(p.pos) }))}</em></div>`; };
   const rec = (p.rec || []).slice(-5);
@@ -548,6 +560,7 @@ $('#mBody').addEventListener('click', e => {
   const b = e.target.closest('[data-m]'); if (!b) return;
   const id = +b.dataset.id, k = b.dataset.m, p = byId.get(id);
   if (k === 'full' || k === 'less') return openPlayer(id, k === 'full');
+  if (k === 'watch') return toggleWatch(id);
   closeModal();
   if (k === 'act') return doAct(id);
   if (k === 'remove') { snap(); S.squad = S.squad.filter(i => i !== id); S.bank = Math.round((S.bank + p.price) * 10) / 10; saveTeam(); drawTeam(); return toast(t('tRemoved', { n: p.web })); }
@@ -644,6 +657,7 @@ function renderPrices() {
   const pr = (p, n) => li(p, `<b class="${n > 0 ? 'up' : 'down'}">${n > 0 ? '+' : ''}${big(n)}</b><br>${money(p.price)}<div class="pressure ${n < 0 ? 'neg' : ''}"><i style="width:${Math.abs(n) / mx * 100}%"></i></div>`);
   $('#app').innerHTML = `<div class="head"><div><h1>${esc(t('pricesTitle'))}</h1><p>${esc(t('pricesSub'))}</p></div></div>
   <div class="kpis"><div class="kpi"><small>${esc(t('rose'))}</small><b class="up">${up.length}</b></div><div class="kpi"><small>${esc(t('fell'))}</small><b class="down">${down.length}</b></div><div class="kpi"><small>${esc(t('dataUpd'))}</small><b style="font-size:18px">${esc(new Date(D.meta.built).toLocaleString(LOC(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}</b></div></div>
+  ${alertsCard()}
   <div class="grid2">
     <div class="card"><h3>${esc(t('risers'))}</h3>${up.map(p => li(p, `<b class="up">+${p.cc_gw.toFixed(1)}</b><br>${money(p.price)}`)).join('') || `<p class="empty">${esc(t('noRise'))}</p>`}</div>
     <div class="card"><h3>${esc(t('fallers'))}</h3>${down.map(p => li(p, `<b class="down">${p.cc_gw.toFixed(1)}</b><br>${money(p.price)}`)).join('') || `<p class="empty">${esc(t('noFall'))}</p>`}</div>
@@ -653,6 +667,7 @@ function renderPrices() {
     <div class="card"><h3>${esc(t('priceHist'))}</h3><input id="prq" type="search" placeholder="${esc(t('histSearch'))}" aria-label="${esc(t('histSearch'))}" style="width:100%;margin-bottom:8px"><div id="prList"></div><div id="prChart"><p class="empty">${esc(t('histHint'))}</p></div></div>
   </div>`;
   $('#prq').oninput = e => { const q = e.target.value.trim().toLowerCase(); $('#prList').innerHTML = q.length < 2 ? '' : D.players.filter(p => (p.web + ' ' + p.name).toLowerCase().includes(q)).slice(0, 5).map(p => `<button class="btn sm" data-ph="${p.id}" style="margin:0 6px 6px 0">${esc(p.web)}</button>`).join(''); };
+  bindAlertsCard();
   $('#app').onclick = e => {
     const b = e.target.closest('[data-ph]'); if (b) { const p = byId.get(+b.dataset.ph); $('#prChart').innerHTML = `<p class="big">${esc(p.web)} ${money(p.price)}</p>` + spark(D.prices.history[p.id]); return; }
     const op = e.target.closest('[data-open]'); if (op) openPlayer(+op.dataset.open);
@@ -723,6 +738,207 @@ function applyFestive() {
   document.body.appendChild(fxLayer);
 }
 
+
+/* ---------- accounts & Premium (Supabase: Google / Facebook sign-in) ---------- */
+const PLAN = Object.assign({ month: 2.99, year: 29.99, trialDays: 7, freeSuggestions: 2 }, C.plans || {});
+const lockSvg = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z"/></svg>';
+const paidUntil = () => Date.parse(ACC.prof?.premium_until || 0) || 0;
+const trialUntil = () => Date.parse(ACC.prof?.trial_ends_at || 0) || 0;
+function isPrem() { return !ACC.on || paidUntil() > Date.now() || trialUntil() > Date.now(); }
+const onTrial = () => ACC.on && paidUntil() <= Date.now() && trialUntil() > Date.now();
+const dLeft = ms => Math.max(1, Math.ceil((ms - Date.now()) / 864e5));
+const dateL = ms => new Date(ms).toLocaleDateString(LOC(), { day: 'numeric', month: 'short', year: 'numeric' });
+const sugBadge = () => { if (!ACC.on || (ACC.user && isPrem())) return ''; const left = Math.max(0, PLAN.freeSuggestions - (ACC.prof?.suggest_gws?.length || 0)); return ` <span class="ptag prem">${left ? esc(t('freeLeft', { n: left })) : lockSvg + ' Premium'}</span>`; };
+const watching = id => (ACC.prof?.watchlist || []).includes(id);
+const myIds = () => [...new Set([...S.squad, ...(ACC.prof?.watchlist || [])])];
+
+function loadScript(src) { return new Promise((ok, no) => { const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = no; document.head.appendChild(x); }); }
+async function initAccounts() {
+  drawAcct();
+  if (!ACC.on) return;
+  try {
+    if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js');
+    ACC.sb = window.supabase.createClient(C.supabaseUrl, C.supabaseAnonKey, { auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true } });
+    const { data } = await ACC.sb.auth.getSession();
+    if (/[?&]code=/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash);
+    await setUser(data.session?.user || null);
+    ACC.sb.auth.onAuthStateChange((ev, session) => {
+      const u = session?.user || null;
+      if ((u?.id || null) !== (ACC.user?.id || null)) setTimeout(() => setUser(u).then(() => route()), 0);
+    });
+  } catch (e) { ACC.sb = null; }
+  drawAcct();
+}
+async function loadProfile() {
+  for (let i = 0; i < 3; i++) {
+    const { data } = await ACC.sb.from('profiles').select('*').eq('id', ACC.user.id).maybeSingle();
+    if (data) return data;
+    await new Promise(r => setTimeout(r, 700));
+  }
+  return null;
+}
+async function setUser(u) {
+  ACC.user = u; ACC.prof = null;
+  if (u) {
+    ACC.prof = await loadProfile();
+    if (ACC.prof) {
+      const saved = ACC.prof.team && cleanTeam(ACC.prof.team);
+      if (!S.squad.length && saved) { S = saved; store.set('team', teamBlob()); }
+      else if (S.squad.length && !ACC.prof.team) saveTeam();
+      const patch = {};
+      if (ACC.prof.lang !== LANG) patch.lang = LANG;
+      const src = store.get('src', null); if (src && !ACC.prof.source) patch.source = src;
+      if (Object.keys(patch).length) { ACC.sb.from('profiles').update(patch).eq('id', u.id).then(() => {}); Object.assign(ACC.prof, patch); }
+    }
+  }
+  drawAcct(); priceBar();
+}
+async function patchProfile(patch) {
+  const { error } = await ACC.sb.from('profiles').update(patch).eq('id', ACC.user.id);
+  if (error) { toast(t('tSaveErr'), 1); return false; }
+  Object.assign(ACC.prof, patch); return true;
+}
+function drawAcct() {
+  const b = $('#acct'); b.hidden = !ACC.on;
+  if (!ACC.on) return;
+  if (ACC.user) {
+    const nm = ACC.prof?.name || ACC.user.email || '?';
+    b.className = 'acct in'; b.innerHTML = `<span class="av">${esc(nm.trim()[0].toUpperCase())}</span>${isPrem() ? '<b class="pro">PRO</b>' : ''}`;
+    b.setAttribute('aria-label', t('account'));
+  } else { b.className = 'acct'; b.textContent = t('signIn'); b.removeAttribute('aria-label'); }
+}
+$('#acct').onclick = () => ACC.user ? openAccount() : openSignIn();
+
+const G_LOGO = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2A11.9 11.9 0 0 1 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3a12 12 0 0 1-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+const F_LOGO = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#fff" d="M13.5 22v-8.2h2.8l.4-3.2h-3.2V8.5c0-.9.3-1.6 1.6-1.6h1.7V4.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3v2.4H7.3v3.2h2.8V22z"/></svg>';
+function openSignIn(why) {
+  openModal(`<div class="auth">
+    <div class="authmark" aria-hidden="true">${$('.mark svg').outerHTML}</div>
+    <h2 id="mTitle">${esc(t('signInTitle'))}</h2>
+    <p>${esc(why ? t('why.' + why) + ' ' : '')}${esc(t('signInText', { d: PLAN.trialDays }))}</p>
+    <button class="sso g" data-sso="google">${G_LOGO}<span>${esc(t('withGoogle'))}</span></button>
+    <button class="sso f" data-sso="facebook">${F_LOGO}<span>${esc(t('withFacebook'))}</span></button>
+    <small>${esc(t('signInLegal'))} <a href="legal.html#terms" target="_blank" rel="noopener">${esc(t('terms'))}</a> · <a href="legal.html#privacy" target="_blank" rel="noopener">${esc(t('privacy'))}</a></small></div>`);
+  $('#mBody').querySelectorAll('[data-sso]').forEach(b => b.onclick = async () => {
+    if (!ACC.sb) return toast(t('acctDown'), 1);
+    b.disabled = true;
+    const { error } = await ACC.sb.auth.signInWithOAuth({ provider: b.dataset.sso, options: { redirectTo: location.origin + location.pathname } });
+    if (error) { b.disabled = false; toast(t('acctDown'), 1); }
+  });
+}
+function planLine() {
+  if (paidUntil() > Date.now()) return t('planPaid', { d: dateL(paidUntil()) });
+  if (onTrial()) return t('planTrial', { n: dLeft(trialUntil()) });
+  return t('planFree');
+}
+const FEATS = ['import', 'alerts', 'suggest'];
+function openAccount() {
+  const nm = ACC.prof?.name || ACC.user.email, prem = isPrem();
+  openModal(`<div class="acctbox"><div class="who"><span class="av big">${esc(String(nm).trim()[0].toUpperCase())}</span><div><h2 id="mTitle">${esc(nm)}</h2><p>${esc(ACC.user.email || '')}</p></div></div>
+    <div class="planbox ${prem ? 'on' : ''}"><b>${esc(planLine())}</b>
+      <ul class="pfeat">${FEATS.map(f => `<li class="${prem ? 'ok' : ''}">${prem ? '✓' : lockSvg} ${esc(t('feat.' + f))}</li>`).join('')}</ul>
+      ${paidUntil() > Date.now() ? '' : `<button class="btn pri" data-a="prem">${esc(t('seePremium'))}</button>`}</div>
+    ${prem ? `<label class="chk"><input type="checkbox" id="alertsEmail" ${ACC.prof?.alerts_email ? 'checked' : ''}> ${esc(t('emailAlerts'))}</label>` : ''}
+    ${ACC.prof?.is_admin ? `<p class="lbl">${esc(t('adminHint'))}</p>` : ''}
+    <div class="acts"><button class="btn" data-a="out">${esc(t('signOut'))}</button><span class="sp"></span><button class="btn ghost danger" data-a="del">${esc(t('deleteAcct'))}</button></div></div>`);
+  const box = $('#mBody');
+  if ($('#alertsEmail')) $('#alertsEmail').onchange = async e => { if (await patchProfile({ alerts_email: e.target.checked })) toast(t(e.target.checked ? 'tAlertsOn' : 'tAlertsOff')); };
+  box.querySelector('[data-a="prem"]')?.addEventListener('click', () => openPremium());
+  box.querySelector('[data-a="out"]').onclick = async () => { await ACC.sb.auth.signOut(); closeModal(); await setUser(null); route(); toast(t('tSignedOut')); };
+  const del = box.querySelector('[data-a="del"]');
+  del.onclick = async () => {
+    if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = t('deleteSure'); return; }
+    const { error } = await ACC.sb.rpc('delete_me');
+    if (error) return toast(t('tSaveErr'), 1);
+    await ACC.sb.auth.signOut(); closeModal(); await setUser(null); route(); toast(t('tDeleted'));
+  };
+}
+function openPremium(why) {
+  const signed = !!ACC.user, prem = isPrem(), paid = paidUntil() > Date.now();
+  const co = C.checkout || {}, hasPay = !!(co.month || co.year);
+  const link = (u) => { if (!u || !signed) return '#'; const x = new URL(u); x.searchParams.set('client_reference_id', ACC.user.id); if (ACC.user.email) x.searchParams.set('prefilled_email', ACC.user.email); return x.href; };
+  const save = Math.round((1 - PLAN.year / (PLAN.month * 12)) * 100);
+  let cta;
+  if (!signed) cta = `<button class="btn pri big" data-a="trial">${esc(t('startTrial', { d: PLAN.trialDays }))}</button><small>${esc(t('noCard'))}</small>`;
+  else if (paid) cta = `<p class="lbl">${esc(t('planPaid', { d: dateL(paidUntil()) }))}</p>`;
+  else if (hasPay) cta = `${onTrial() ? `<p class="lbl">${esc(t('planTrial', { n: dLeft(trialUntil()) }))}</p>` : ''}<div class="acts center">${co.month ? `<a class="btn pri" href="${esc(link(co.month))}" rel="noopener">${esc(t('buyMonth'))}</a>` : ''}${co.year ? `<a class="btn pri" href="${esc(link(co.year))}" rel="noopener">${esc(t('buyYear'))}</a>` : ''}</div>`;
+  else cta = `${onTrial() ? `<p class="lbl">${esc(t('planTrial', { n: dLeft(trialUntil()) }))}</p>` : ''}${ACC.prof?.waitlist ? `<p class="lbl ok">✓ ${esc(t('onList'))}</p>` : `<button class="btn pri big" data-a="wait">${esc(t('notifyMe'))}</button><small>${esc(t('paySoon'))}</small>`}`;
+  openModal(`<div class="prem">
+    <span class="excl big">Premium</span>
+    <h2 id="mTitle">${esc(t('premTitle'))}</h2>
+    <p>${esc(why && !prem ? t('lock.' + why) : t('premText'))}</p>
+    <ul class="pfeat big">${FEATS.map(f => `<li class="ok">✓ ${esc(t('feat.' + f))}</li>`).join('')}<li class="ok">✓ ${esc(t('feat.free'))}</li></ul>
+    <div class="plans"><div class="plan"><small>${esc(t('monthly'))}</small><b>$${PLAN.month.toFixed(2)}</b><small>${esc(t('per30'))}</small></div>
+      <div class="plan best"><span class="tag">${esc(t('saveP', { p: save }))}</span><small>${esc(t('yearly'))}</small><b>$${PLAN.year.toFixed(2)}</b><small>${esc(t('per360'))}</small></div></div>
+    <div class="cta">${cta}</div>
+    <small class="fine">${esc(t('trialFine', { d: PLAN.trialDays, n: PLAN.freeSuggestions }))}</small></div>`);
+  const box = $('#mBody');
+  box.querySelector('[data-a="trial"]')?.addEventListener('click', () => openSignIn('trial'));
+  box.querySelector('[data-a="wait"]')?.addEventListener('click', async () => { if (await patchProfile({ waitlist: true })) { toast(t('tWaitlist')); openPremium(why); } });
+}
+async function suggestFromServer() {
+  if (!ACC.sb) return toast(t('acctDown'), 1);
+  if (!ACC.user) return openSignIn('suggest');
+  const { data, error } = await ACC.sb.rpc('get_suggestion');
+  if (error || !data) return toast(t('tLoadErr'), 1);
+  if (data.status === 'signin') return openSignIn('suggest');
+  if (data.status === 'locked') return openPremium('suggest');
+  if (data.status !== 'ok') return toast(t('noSuggest'));
+  D.suggest = data.data;
+  if (data.left != null && ACC.prof) { const g = +data.data.gw; if (!ACC.prof.suggest_gws.includes(g)) ACC.prof.suggest_gws = [...ACC.prof.suggest_gws, g]; }
+  applySuggestion(D.suggest);
+  if (data.left != null) setTimeout(() => toast(t('tFreeLeft', { n: data.left })), 1400);
+}
+function openPublish() {
+  if (!complete()) return toast(t('tPublishNeed'), 1);
+  const src = (D.suggest?.sources || []).map(x => `${x.title} | ${x.url}`).join('\n');
+  openModal(`<h2 id="mTitle">${esc(t('publish'))}</h2><p class="lbl">${esc(t('publishText', { g: NEXT }))}</p>
+    <textarea id="pubSrc" rows="6" style="width:100%" aria-label="${esc(t('publishSrc'))}" placeholder="Fantasy Football Scout – picks | https://…">${esc(src)}</textarea>
+    <div class="acts"><button class="btn pri" id="pubGo">${esc(t('publish'))}</button></div>`);
+  $('#pubGo').onclick = async () => {
+    const sources = $('#pubSrc').value.split('\n').map(l => l.split('|').map(x => x.trim())).filter(x => x[0] && /^https:\/\//.test(x[1] || '')).map(([title, url]) => ({ title, url }));
+    const d = { gw: NEXT, updated: new Date().toISOString().slice(0, 10), squad: [...S.squad], xi: [...S.xi], cap: S.cap, vc: S.vc, sources };
+    const { error } = await ACC.sb.rpc('set_suggestion', { d });
+    if (error) return toast(error.message || t('tSaveErr'), 1);
+    D.suggest = d; closeModal(); toast(t('tPublished', { g: NEXT }));
+  };
+}
+async function toggleWatch(id) {
+  if (!ACC.user) return openSignIn('alerts');
+  if (!isPrem()) return openPremium('alerts');
+  const w = new Set(ACC.prof.watchlist || []); w.has(id) ? w.delete(id) : w.add(id);
+  if (await patchProfile({ watchlist: [...w] })) { toast(t(w.has(id) ? 'tWatch' : 'tUnwatch', { n: byId.get(id).web })); openPlayer(id); if (VIEW === 'prices') renderPrices(); }
+}
+function alertsCard() {
+  if (!ACC.on) return '';
+  if (!ACC.user || !isPrem()) return `<div class="card alerts locked"><div><h3>${lockSvg} ${esc(t('alertsTitle'))}</h3><p>${esc(t('alertsPitch'))}</p></div><button class="btn pri" data-al="unlock">${esc(ACC.user ? t('unlock') : t('startTrial', { d: PLAN.trialDays }))}</button></div>`;
+  const ids = myIds(), moved = ids.map(i => byId.get(i)).filter(p => p && p.cc_gw);
+  const wl = (ACC.prof.watchlist || []).filter(i => byId.has(i));
+  return `<div class="card alerts"><div class="ahead"><h3>${esc(t('alertsTitle'))}</h3><label class="chk"><input type="checkbox" id="alertsEmail2" ${ACC.prof.alerts_email ? 'checked' : ''}> ${esc(t('emailAlerts'))}</label></div>
+    <p class="lbl">${esc(t('alertsFor', { n: ids.length }))}</p>
+    ${moved.length ? moved.map(p => `<button class="prow" data-open="${p.id}">${shirt(p.team, p.pos === 'GK')}<span><span class="n">${esc(p.web)}</span><span class="m">${esc(short(p.team))} · ${esc(t(S.squad.includes(p.id) ? 'inSquad' : 'watched'))}</span></span><span class="r"><b class="${p.cc_gw > 0 ? 'up' : 'down'}">${p.cc_gw > 0 ? '+' : ''}${p.cc_gw.toFixed(1)}</b><br>${money(p.price)}</span></button>`).join('') : `<p class="empty">${esc(t('noMoves'))}</p>`}
+    <div class="wl"><span class="lbl">${esc(t('watchlist'))}:</span> ${wl.length ? wl.map(i => `<button class="btn sm" data-unw="${i}">${esc(byId.get(i).web)} ×</button>`).join(' ') : `<span class="lbl">${esc(t('watchHint'))}</span>`}</div></div>`;
+}
+function bindAlertsCard() {
+  const box = $('.alerts'); if (!box) return;
+  box.querySelector('[data-al="unlock"]')?.addEventListener('click', () => ACC.user ? openPremium('alerts') : openSignIn('alerts'));
+  const em = $('#alertsEmail2'); if (em) em.onchange = async e => { if (await patchProfile({ alerts_email: e.target.checked })) toast(t(e.target.checked ? 'tAlertsOn' : 'tAlertsOff')); };
+  box.querySelectorAll('[data-unw]').forEach(b => b.onclick = ev => { ev.stopPropagation(); toggleWatch(+b.dataset.unw).then(renderPrices); });
+}
+// Bar under the header when a Premium user's players changed price since their last visit.
+function priceBar() {
+  $('#priceBar')?.remove();
+  if (!ACC.on || !ACC.user || !isPrem() || !D) return;
+  const seen = store.get('seenPrices', {}), now = {}, moves = [];
+  myIds().forEach(i => { const p = byId.get(i); if (!p) return; now[i] = p.price; if (seen[i] != null && seen[i] !== p.price) moves.push([p, Math.round((p.price - seen[i]) * 10) / 10]); });
+  store.set('seenPrices', { ...seen, ...now });
+  if (!moves.length) return;
+  const bar = document.createElement('div'); bar.id = 'priceBar'; bar.className = 'pricebar'; bar.setAttribute('role', 'status');
+  bar.innerHTML = `<b>${esc(t('barTitle'))}</b> ${moves.map(([p, d]) => `<span class="${d > 0 ? 'up' : 'down'}">${esc(p.web)} ${d > 0 ? '▲' : '▼'} ${money(p.price)}</span>`).join(' ')}<button aria-label="${esc(t('close'))}">×</button>`;
+  bar.querySelector('button').onclick = () => bar.remove();
+  $('.nav').after(bar);
+}
+
 /* ---------- settings ---------- */
 function openSettings() {
   const th = store.get('theme', 'auto');
@@ -767,6 +983,8 @@ function renderFooter() { $('#built').textContent = t('updated', { d: new Date(D
   if (complete() && S.gw !== NEXT) { S.base = [...S.squad]; S.gw = NEXT; } // new gameweek: transfers count from zero
   saveTeam();
   tick(); setInterval(tick, 30000);
+  const ref = new URLSearchParams(location.search).get('ref') || new URLSearchParams(location.search).get('utm_source'); if (ref) store.set('src', ref.slice(0, 40));
   window.addEventListener('hashchange', route); route();
+  initAccounts().then(() => { if (ACC.user) route(); });
 })();
 })();

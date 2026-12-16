@@ -28,6 +28,14 @@ jobs:
           python-version: "3.12"
       - name: Fetch FPL data and build predictions
         run: python scripts/build_data.py
+      - name: Email price alerts to Premium users (skipped until the secrets are set)
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_FROM: ${{ secrets.ALERT_FROM }}
+        run: python scripts/send_alerts.py
       - name: Save data and price history to the repo
         run: |
           git config user.name "github-actions[bot]"
