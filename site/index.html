@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gameweek Lab – FPL team planner, stats and predictions</title>
+<meta name="description" content="Plan your Fantasy Premier League team: transfers, fixtures, every player stat, price changes, injury news and predicted points for the next gameweek and the next five.">
+<meta name="theme-color" content="#0f3d2c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230f3d2c'/%3E%3Cpath d='M20 24l6-4 6 3 6-3 6 4 4 8-5 3-2-2v15H23V33l-2 2-5-3z' fill='%23ff5a3c'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="#team"><span class="ball" aria-hidden="true"></span>Gameweek <b>Lab</b></a>
+  <nav class="tabs" aria-label="Sections">
+    <a href="#team" data-v="team">My team</a>
+    <a href="#players" data-v="players">Players</a>
+    <a href="#fixtures" data-v="fixtures">Fixtures &amp; predictions</a>
+    <a href="#prices" data-v="prices">Prices</a>
+    <a href="#news" data-v="news">Team news</a>
+  </nav>
+  <div class="dl"><span id="gwChip">GW–</span><b id="deadline">loading…</b></div>
+</header>
+<div class="sample" id="sampleBar" hidden>Sample data: this copy of the site hasn't fetched live FPL data yet. Run the "Update FPL data" workflow (see README) to load the real numbers.</div>
+<main id="app"><p class="loading">Loading player data…</p></main>
+<div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle"><button class="x" id="mClose" aria-label="Close">×</button><div id="mBody"></div></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<footer class="foot">
+  <p>Data from the official Fantasy Premier League game, refreshed every few hours. Predicted points come from Gameweek Lab's model (expected goals, expected assists, minutes, clean-sheet odds and fixture strength) and are estimates, not guarantees.</p>
+  <p>Gameweek Lab is an independent fan site and is not affiliated with the Premier League or Fantasy Premier League. <span id="built"></span></p>
+</footer>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

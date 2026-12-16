@@ -1,0 +1,7 @@
+name = "fpl-proxy"
+main = "fpl-proxy.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Put your website's address here once it's live, e.g. "https://yourname.github.io"
+ALLOWED_ORIGIN = "*"
