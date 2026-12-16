@@ -94,6 +94,29 @@ def fetch(path):
     return get(API + path, HEADERS)
 
 
+def fetch_recent(elements, finished_gw, n=6, workers=6):
+    """Last n gameweeks of each regular player's history (minutes, starts, xG, xA).
+    Returns {} if FPL refuses; the model then falls back to season totals."""
+    from concurrent.futures import ThreadPoolExecutor
+    ids = [e["id"] for e in elements if num(e.get("minutes")) >= 90 and e.get("element_type") in POS]
+    out = {}
+
+    def one(pid):
+        d = get(API + f"element-summary/{pid}/", HEADERS, retries=2)
+        if not d:
+            return pid, None
+        rows = [h for h in d.get("history", []) if h.get("round", 0) <= finished_gw]
+        rows.sort(key=lambda h: (h.get("round", 0), h.get("kickoff_time") or ""))
+        return pid, rows[-n:]
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for pid, rows in ex.map(one, ids):
+            if rows is not None:
+                out[pid] = rows
+    print(f"Recent form loaded for {len(out)} of {len(ids)} players")
+    return out
+
+
 def fetch_cached_bootstrap():
     """Latest bootstrap-static from the public fplcache repository (today or the 3 days before)."""
     import lzma
@@ -174,6 +197,8 @@ def main():
 
     now = dt.datetime.now(dt.timezone.utc)
     events = boot["events"]
+    finished_gw = max([e["id"] for e in events if e.get("finished")] or [0])
+    recent = {} if args.src else fetch_recent(boot["elements"], finished_gw)
     nxt = next((e for e in events if e.get("is_next")), None)
     cur = next((e for e in events if e.get("is_current")), None)
     next_gw = nxt["id"] if nxt else (cur["id"] + 1 if cur else 1)
@@ -287,6 +312,27 @@ def main():
         dc90 = (p["dc"] / nineties_played) if mins >= 180 else 0
         yc90 = (p["yc"] / nineties_played) if mins >= 180 else 0.12
 
+        # recent form (last 6 gameweeks) matters more than the season average for minutes and output
+        rows = recent.get(pid) or []
+        if len(rows) >= 3:
+            r_games = len(rows)
+            r_starts = sum(num(h.get("starts")) for h in rows)
+            r_mins = sum(num(h.get("minutes")) for h in rows)
+            r_xg = sum(num(h.get("expected_goals")) for h in rows)
+            r_xa = sum(num(h.get("expected_assists")) for h in rows)
+            start_rate = 0.65 * min(1.0, r_starts / r_games) + 0.35 * start_rate
+            if r_starts:
+                mins_per_start = 0.6 * min(95, r_mins / r_starts) + 0.4 * (mins_per_start or r_mins / r_starts)
+                starts = max(starts, 1)
+            rw = 0.4 * r_mins / (r_mins + 270.0)
+            if r_mins > 0:
+                xg90 = (1 - rw) * xg90 + rw * (r_xg / r_mins * 90)
+                xa90 = (1 - rw) * xa90 + rw * (r_xa / r_mins * 90)
+            p["r_min"] = int(r_mins)
+            p["r_starts"] = int(r_starts)
+            p["r_games"] = r_games
+        form = p["form"]
+
         status = p["status"]
         chance = p["chance"]
         if chance is None:
@@ -330,6 +376,9 @@ def main():
                 pts += bon90 * exp90 * (0.7 + 0.3 * factor)
                 pts -= yc90 * exp90
                 pts = max(0.0, pts)
+                # blend in recent FPL form, scaled by how easy this fixture is for the team
+                ease = max(0.6, min(1.5, 0.5 + 0.5 * lam_for / teams[e["team"]]["att"]))
+                pts = 0.75 * pts + 0.25 * max(0.0, form) * avail * ease
                 total += pts
                 per_fx[str(fid)] = round(pts, 2)
             per_gw[str(gw)] = round(total, 2)

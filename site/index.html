@@ -6,33 +6,38 @@
 <title>Gameweek Lab – FPL team planner, stats and predictions</title>
 <meta name="description" content="Plan your Fantasy Premier League team: transfers, fixtures, every player stat, price changes, injury news and predicted points for the next gameweek and the next five.">
 <meta name="theme-color" content="#0f3d2c">
+<script>try{var th=JSON.parse(localStorage.getItem('gwl.theme')||'"auto"');if(th!=='auto')document.documentElement.dataset.theme=th;var lg=JSON.parse(localStorage.getItem('gwl.lang')||'null');if(lg)document.documentElement.lang=lg}catch(e){}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230f3d2c'/%3E%3Cpath d='M20 24l6-4 6 3 6-3 6 4 4 8-5 3-2-2v15H23V33l-2 2-5-3z' fill='%23ff5a3c'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="nav">
   <a class="logo" href="#team"><span class="ball" aria-hidden="true"></span>Gameweek <b>Lab</b></a>
   <nav class="tabs" aria-label="Sections">
-    <a href="#team" data-v="team">My team</a>
-    <a href="#players" data-v="players">Players</a>
-    <a href="#fixtures" data-v="fixtures">Fixtures &amp; predictions</a>
-    <a href="#prices" data-v="prices">Prices</a>
-    <a href="#news" data-v="news">Team news</a>
+    <a href="#team" data-v="team" data-t="nav.team">My team</a>
+    <a href="#players" data-v="players" data-t="nav.players">Players</a>
+    <a href="#fixtures" data-v="fixtures"><span data-t="nav.fixtures">Fixtures &amp; predictions</span> <span class="excl" data-t="exclusive">Exclusive</span></a>
+    <a href="#prices" data-v="prices" data-t="nav.prices">Prices</a>
+    <a href="#news" data-v="news" data-t="nav.news">Team news</a>
   </nav>
-  <div class="dl"><span id="gwChip">GW–</span><b id="deadline">loading…</b></div>
+  <div class="dl"><span id="gwChip">GW–</span><b id="deadline"></b>
+    <button class="gear" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+  </div>
 </header>
-<div class="sample" id="sampleBar" hidden>Sample data: this copy of the site hasn't fetched live FPL data yet. Run the "Update FPL data" workflow (see README) to load the real numbers.</div>
+<div class="sample" id="sampleBar" hidden data-t="sample"></div>
 <main id="app"><p class="loading">Loading player data…</p></main>
+<div class="cmpbar" id="cmpbar" hidden><span id="cmpn"></span><button class="btn pri" id="cmpGo" data-t="compare">Compare</button><button class="btn ghost" id="cmpClr" data-t="clearSel">Clear</button></div>
 <div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle"><button class="x" id="mClose" aria-label="Close">×</button><div id="mBody"></div></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <footer class="foot">
-  <p>Data from the official Fantasy Premier League game, refreshed every few hours. Predicted points come from Gameweek Lab's model (expected goals, expected assists, minutes, clean-sheet odds and fixture strength) and are estimates, not guarantees.</p>
-  <p>Gameweek Lab is an independent fan site and is not affiliated with the Premier League or Fantasy Premier League. <span id="built"></span></p>
+  <p data-t="footData"></p>
+  <p><span data-t="footInd"></span> <span id="built"></span></p>
 </footer>
 <script src="config.js"></script>
+<script src="i18n.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
