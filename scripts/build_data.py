@@ -30,7 +30,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "site", "data")
 STATE = os.path.join(ROOT, "data")
 API = "https://fantasy.premierleague.com/api/"
-UA = "Mozilla/5.0 (compatible; GameweekLab data builder)"
+HEADERS = {
+    # FPL refuses requests that don't look like a normal browser.
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-GB,en;q=0.9",
+    "Referer": "https://fantasy.premierleague.com/",
+    "Origin": "https://fantasy.premierleague.com",
+}
+# Backup copy of bootstrap-static, refreshed 4 times a day by a public GitHub project.
+CACHE_LIST = "https://api.github.com/repos/randdalf/fplcache/contents/cache/{y}/{m}/{d}"
 
 POS = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 GOAL_PTS = {"GK": 10, "DEF": 6, "MID": 5, "FWD": 4}
@@ -65,17 +74,43 @@ def num(v, default=0.0):
         return default
 
 
-def fetch(path, retries=4):
+def get(url, headers, retries=4, raw=False):
     last = None
     for i in range(retries):
         try:
-            req = urllib.request.Request(API + path, headers={"User-Agent": UA, "Accept": "application/json"})
+            req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=60) as r:
-                return json.load(r)
+                body = r.read()
+                return body if raw else json.loads(body)
         except Exception as e:  # network hiccups: back off and retry
             last = e
+            print(f"  attempt {i + 1} for {url} failed: {e}")
             time.sleep(3 * (i + 1))
-    raise SystemExit(f"Could not fetch {path}: {last}")
+    print(f"Could not fetch {url}: {last}")
+    return None
+
+
+def fetch(path):
+    return get(API + path, HEADERS)
+
+
+def fetch_cached_bootstrap():
+    """Latest bootstrap-static from the public fplcache repository (today or the 3 days before)."""
+    import lzma
+    gh = {"User-Agent": "GameweekLab", "Accept": "application/vnd.github+json"}
+    if os.environ.get("GITHUB_TOKEN"):
+        gh["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
+    day = dt.datetime.now(dt.timezone.utc).date()
+    for back in range(4):
+        d = day - dt.timedelta(days=back)
+        listing = get(CACHE_LIST.format(y=d.year, m=d.month, d=d.day), gh, retries=2)
+        files = sorted((f for f in (listing or []) if f.get("name", "").endswith(".json.xz")), key=lambda f: f["name"])
+        if files:
+            blob = get(files[-1]["download_url"], {"User-Agent": "GameweekLab"}, raw=True)
+            if blob:
+                print(f"Using cached FPL data from {d} {files[-1]['name']}")
+                return json.loads(lzma.decompress(blob))
+    return None
 
 
 def load_json(path, default):
@@ -116,7 +151,26 @@ def main():
             raise SystemExit("Missing bootstrap-static.json or fixtures.json in " + args.src)
     else:
         boot = fetch("bootstrap-static/")
+        if boot is None:
+            print("The FPL API refused or timed out. Trying the public backup copy...")
+            boot = fetch_cached_bootstrap()
         fixtures = fetch("fixtures/")
+        saved_fx = os.path.join(OUT, "fixtures_raw.json")
+        if fixtures is None:
+            fixtures = load_json(saved_fx, None)
+            if fixtures is not None:
+                print("Using the fixture list saved on the last successful run.")
+        else:
+            os.makedirs(OUT, exist_ok=True)
+            with open(saved_fx, "w", encoding="utf-8") as f:
+                json.dump(fixtures, f, separators=(",", ":"))
+        if boot is None or fixtures is None:
+            old = load_json(os.path.join(OUT, "meta.json"), {})
+            if old and not old.get("sample"):
+                print("WARNING: no new FPL data this time. Keeping the data from " + str(old.get("built")) + ".")
+                return 0
+            raise SystemExit("ERROR: could not get FPL data (players: %s, fixtures: %s) and there is no earlier real data to keep."
+                             % ("ok" if boot else "failed", "ok" if fixtures else "failed"))
 
     now = dt.datetime.now(dt.timezone.utc)
     events = boot["events"]
@@ -130,26 +184,47 @@ def main():
     for t in boot["teams"]:
         teams[t["id"]] = {
             "id": t["id"], "name": t["name"], "short": t["short_name"],
-            "ah": t["strength_attack_home"], "aa": t["strength_attack_away"],
-            "dh": t["strength_defence_home"], "da": t["strength_defence_away"],
+            "so_h": t.get("strength_overall_home") or 3, "so_a": t.get("strength_overall_away") or 3,
         }
-    mean_att = sum((t["ah"] + t["aa"]) / 2 for t in teams.values()) / len(teams)
-    mean_def = sum((t["dh"] + t["da"]) / 2 for t in teams.values()) / len(teams)
-
-    def exp_goals(team_id, opp_id, home):
-        """Expected goals for team_id against opp_id, from FPL's strength ratings."""
-        t, o = teams[team_id], teams[opp_id]
-        att = t["ah"] if home else t["aa"]
-        dfn = o["da"] if home else o["dh"]
-        lam = LEAGUE_GOALS * (att / mean_att) ** 2.2 * (mean_def / dfn) ** 2.2 * (1.08 if home else 0.93)
-        return max(0.3, min(3.8, lam))
-
-    # games each team has played (for start rates)
+    # games each team has played (for start rates and team ratings)
     played = {tid: 0 for tid in teams}
     for f in fixtures:
         if f.get("finished") or f.get("finished_provisional"):
             played[f["team_h"]] += 1
             played[f["team_a"]] += 1
+
+    finished_gws = sum(1 for e in events if e.get("finished"))
+    for tid in played:
+        if played[tid] == 0:
+            played[tid] = finished_gws
+
+    # ---- team ratings from expected goals (FPL's own strength numbers are 0 this season) ----
+    xg_for = {tid: 0.0 for tid in teams}
+    gk_xgc = {tid: 0.0 for tid in teams}
+    gk_min = {tid: 0.0 for tid in teams}
+    for e in boot["elements"]:
+        if e["team"] not in teams:
+            continue
+        xg_for[e["team"]] += num(e.get("expected_goals"))
+        if e["element_type"] == 1:
+            gk_xgc[e["team"]] += num(e.get("expected_goals_conceded"))
+            gk_min[e["team"]] += num(e.get("minutes"))
+    for tid, t in teams.items():
+        g = max(1, played[tid])
+        w = g / (g + 6.0)  # shrink early-season numbers toward the league average
+        so = (t.get("so_h", 3) + t.get("so_a", 3)) / 2
+        prior_att = LEAGUE_GOALS * (1 + 0.12 * (so - 3))
+        prior_def = LEAGUE_GOALS * (1 - 0.12 * (so - 3))
+        att = xg_for[tid] / g if xg_for[tid] > 0 else prior_att
+        dfn = gk_xgc[tid] / (gk_min[tid] / 90) if gk_min[tid] >= 90 else prior_def
+        t["att"] = round(w * att + (1 - w) * prior_att, 3)   # expected goals scored per match
+        t["def"] = round(w * dfn + (1 - w) * prior_def, 3)   # expected goals conceded per match
+    mean_att = sum(t["att"] for t in teams.values()) / len(teams)
+
+    def exp_goals(team_id, opp_id, home):
+        """Expected goals for team_id against opp_id: own attack x opponent's defence, with home advantage."""
+        lam = teams[team_id]["att"] * teams[opp_id]["def"] / mean_att * (1.1 if home else 0.9)
+        return max(0.3, min(3.8, lam))
 
     # ---- upcoming fixtures per team, per gameweek ----
     horizon = list(range(next_gw, min(last_gw, next_gw + 7) + 1))
@@ -303,7 +378,7 @@ def main():
                 "chance": p["chance"], "at": p["news_at"], "sel": p["sel"]}
         if p["status"] == "s":
             news["suspended"].append(item)
-        elif p["status"] in ("i", "u", "n") and p["news"]:
+        elif p["status"] in ("i", "n") and p["news"] or (p["status"] == "u" and p["news"] and p["sel"] >= 1):
             news["injured"].append(item)
         elif p["status"] == "d":
             news["doubtful"].append(item)

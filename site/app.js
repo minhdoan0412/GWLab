@@ -79,7 +79,8 @@ function bestXI(squad, key = 'xp1') {
 function autoSquad() {
   const budget = C.budget || 100, squad = [], club = {}, left = { ...QUOTA };
   let spent = 0;
-  const cheapest = pos => Math.min(...D.players.filter(p => p.pos === pos).map(p => p.price));
+  const starters = D.players.filter(p => p.p60 >= 0.5);
+  const cheapest = pos => Math.min(...(starters.some(p => p.pos === pos) ? starters : D.players).filter(p => p.pos === pos).map(p => p.price));
   const pool = D.players.filter(p => p.status === 'a' && p.min > 0).sort((a, b) => b.xp5 - a.xp5);
   for (const p of pool) {
     if (!left[p.pos] || (club[p.team] || 0) >= 3) continue;
@@ -88,8 +89,10 @@ function autoSquad() {
     squad.push(p.id); left[p.pos]--; club[p.team] = (club[p.team] || 0) + 1; spent += p.price;
     if (squad.length === 15) break;
   }
-  for (const q of POS) while (left[q] > 0) { // safety: fill with the cheapest available
-    const p = D.players.filter(x => x.pos === q && !squad.includes(x.id) && (club[x.team] || 0) < 3).sort((a, b) => a.price - b.price)[0];
+  for (const q of POS) while (left[q] > 0) { // fill the last places with the best player the money allows
+    const reserve = POS.reduce((s, r) => s + (left[r] - (r === q ? 1 : 0)) * cheapest(r), 0);
+    const ok = D.players.filter(x => x.pos === q && !squad.includes(x.id) && (club[x.team] || 0) < 3);
+    const p = ok.filter(x => spent + x.price + reserve <= budget + 1e-9).sort((a, b) => b.xp5 - a.xp5)[0] || ok.sort((a, b) => a.price - b.price)[0];
     squad.push(p.id); left[q]--; club[p.team] = (club[p.team] || 0) + 1; spent += p.price;
   }
   const xi = bestXI(squad);
