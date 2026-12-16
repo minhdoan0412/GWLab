@@ -482,7 +482,7 @@ function renderNews() {
     <label class="btn" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="nmine" ${NMINE ? 'checked' : ''}> Only my squad</label></div>
   <div class="grid2">
     ${sec('Ruled out', 'r-avoid', N.injured, x => `${nm(x)} – ${esc(x.news)}${when(x.at)}`)}
-    ${sec('Doubtful', 'r-consider', N.doubtful, x => `${nm(x)} – ${x.chance != null ? `<b>${x.chance}% chance of playing.</b> ` : ''}${esc(x.news)}${when(x.at)}`)}
+    ${sec('Doubtful', 'r-consider', N.doubtful, x => `${nm(x)} – ${x.chance != null ? `<b>${x.chance}% chance of playing.</b> ` : ''}${esc(String(x.news).replace(/\s*-\s*\d+% chance of playing\.?/i, ''))}${when(x.at)}`)}
     ${sec('Suspended', 'r-avoid', N.suspended, x => `${nm(x)} – ${esc(x.news || 'Suspended')}`)}
     ${br.threshold ? sec('One booking from a ban', 'r-consider', N.one_from_ban, x => `${nm(x)} is on ${x.yc} yellow cards. One more before GW${br.until_gw} means a ban.`) : ''}
     <div class="card ncol"><h3>Notes from our team <span class="chip r-buy">${N.notes.length}</span></h3>${N.notes.map(n => `<div class="nitem" style="cursor:default;grid-template-columns:1fr"><p>${n.player_id && byId.has(n.player_id) ? `<b>${esc(byId.get(n.player_id).web)}</b>: ` : ''}${esc(n.text)}${n.date ? ` <small>· ${esc(n.date)}</small>` : ''}</p></div>`).join('') || '<p class="empty">No extra notes this week.</p>'}</div>
