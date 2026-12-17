@@ -473,3 +473,6 @@ table.stats{width:100%;border-collapse:collapse;font-size:13.5px}
 @keyframes cUp{from{opacity:0;transform:translate(-50%,24px)}}
 @media(max-width:600px){.consent{bottom:8px}.consent .cbtn{width:100%}.consent .cbtn .btn{flex:1}}
 @media(prefers-reduced-motion:reduce){.consent{animation:none}}
+.acct[hidden]{display:none}
+.toast{visibility:hidden;transition:transform .25s,visibility .25s}
+.toast.show{visibility:visible}
