@@ -26,6 +26,9 @@ import sys
 import time
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import team_model  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "site", "data")
 STATE = os.path.join(ROOT, "data")
@@ -94,8 +97,8 @@ def fetch(path):
     return get(API + path, HEADERS)
 
 
-def fetch_recent(elements, finished_gw, n=6, workers=6):
-    """Last n gameweeks of each regular player's history (minutes, starts, xG, xA).
+def fetch_recent(elements, finished_gw, n=None, workers=6):
+    """Each regular player's match history this season (minutes, starts, xG, xA, per fixture).
     Returns {} if FPL refuses; the model then falls back to season totals."""
     from concurrent.futures import ThreadPoolExecutor
     ids = [e["id"] for e in elements if num(e.get("minutes")) >= 90 and e.get("element_type") in POS]
@@ -107,7 +110,7 @@ def fetch_recent(elements, finished_gw, n=6, workers=6):
             return pid, None
         rows = [h for h in d.get("history", []) if h.get("round", 0) <= finished_gw]
         rows.sort(key=lambda h: (h.get("round", 0), h.get("kickoff_time") or ""))
-        return pid, rows[-n:]
+        return pid, rows if n is None else rows[-n:]
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for pid, rows in ex.map(one, ids):
@@ -165,6 +168,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="src", help="read API dumps from this directory instead of the network")
     ap.add_argument("--sample", action="store_true", help="label the output as sample data")
+    ap.add_argument("--match-xg", help="(testing) JSON of {fixture id: {team id: xG}} to use with --from")
     args = ap.parse_args()
 
     if args.src:
@@ -223,33 +227,45 @@ def main():
         if played[tid] == 0:
             played[tid] = finished_gws
 
-    # ---- team ratings from expected goals (FPL's own strength numbers are 0 this season) ----
-    xg_for = {tid: 0.0 for tid in teams}
-    gk_xgc = {tid: 0.0 for tid in teams}
-    gk_min = {tid: 0.0 for tid in teams}
-    for e in boot["elements"]:
-        if e["team"] not in teams:
+    # ---- team ratings: a time-weighted Poisson model fitted on every finished match ----
+    # Each match counts as a blend of expected goals (from players' match histories) and real goals,
+    # judged against the strength of the opponent. See scripts/team_model.py.
+    elem_team = {e["id"]: e["team"] for e in boot["elements"]}
+    fx_xg = {}  # fixture id -> {team id: xG}
+    for pid, rows in recent.items():
+        for r in rows:
+            fid = r.get("fixture")
+            if fid is None:
+                continue
+            d = fx_xg.setdefault(fid, {})
+            d[elem_team.get(pid)] = d.get(elem_team.get(pid), 0.0) + num(r.get("expected_goals"))
+    if args.match_xg:
+        fx_xg = {int(k): {int(t): x for t, x in v.items()} for k, v in load_json(args.match_xg, {}).items()}
+    matches, with_xg = [], 0
+    for f in fixtures:
+        if not (f.get("finished") or f.get("finished_provisional")) or f.get("team_h_score") is None:
             continue
-        xg_for[e["team"]] += num(e.get("expected_goals"))
-        if e["element_type"] == 1:
-            gk_xgc[e["team"]] += num(e.get("expected_goals_conceded"))
-            gk_min[e["team"]] += num(e.get("minutes"))
+        h, a = f["team_h"], f["team_a"]
+        gh, ga = float(f["team_h_score"]), float(f["team_a_score"])
+        xg = fx_xg.get(f["id"], {})
+        if h in xg and a in xg and xg[h] + xg[a] > 0.3:
+            gh, ga = 0.75 * xg[h] + 0.25 * gh, 0.75 * xg[a] + 0.25 * ga
+            with_xg += 1
+        matches.append({"h": h, "a": a, "gh": gh, "ga": ga, "gw": f.get("event") or 0})
+    A, Dm, home_adv, avg_goals = team_model.fit(list(teams), matches, half_life=12.0,
+                                                 prior_games=3.0 if with_xg >= len(matches) * 0.5 else 5.0)
+    print(f"Team model: {len(matches)} matches ({with_xg} with expected goals), home advantage x{home_adv ** 2:.2f}, "
+          f"average {avg_goals:.2f} goals per team")
     for tid, t in teams.items():
-        g = max(1, played[tid])
-        w = g / (g + 6.0)  # shrink early-season numbers toward the league average
-        so = (t.get("so_h", 3) + t.get("so_a", 3)) / 2
-        prior_att = LEAGUE_GOALS * (1 + 0.12 * (so - 3))
-        prior_def = LEAGUE_GOALS * (1 - 0.12 * (so - 3))
-        att = xg_for[tid] / g if xg_for[tid] > 0 else prior_att
-        dfn = gk_xgc[tid] / (gk_min[tid] / 90) if gk_min[tid] >= 90 else prior_def
-        t["att"] = round(w * att + (1 - w) * prior_att, 3)   # expected goals scored per match
-        t["def"] = round(w * dfn + (1 - w) * prior_def, 3)   # expected goals conceded per match
-    mean_att = sum(t["att"] for t in teams.values()) / len(teams)
+        t["att"] = round(A[tid], 3)                    # goals scored against an average defence
+        t["def"] = round(Dm[tid] * avg_goals, 3)       # goals conceded against an average attack
+    LEAGUE = avg_goals
 
     def exp_goals(team_id, opp_id, home):
-        """Expected goals for team_id against opp_id: own attack x opponent's defence, with home advantage."""
-        lam = teams[team_id]["att"] * teams[opp_id]["def"] / mean_att * (1.1 if home else 0.9)
-        return max(0.3, min(3.8, lam))
+        """Expected goals for team_id against opp_id, with home advantage."""
+        lh, la = team_model.expected_goals(A, Dm, home_adv, team_id, opp_id) if home else \
+            team_model.expected_goals(A, Dm, home_adv, opp_id, team_id)[::-1]
+        return lh
 
     # ---- upcoming fixtures per team, per gameweek ----
     horizon = list(range(next_gw, min(last_gw, next_gw + 7) + 1))
@@ -313,7 +329,7 @@ def main():
         yc90 = (p["yc"] / nineties_played) if mins >= 180 else 0.12
 
         # recent form (last 6 gameweeks) matters more than the season average for minutes and output
-        rows = recent.get(pid) or []
+        rows = (recent.get(pid) or [])[-6:]
         if len(rows) >= 3:
             r_games = len(rows)
             r_starts = sum(num(h.get("starts")) for h in rows)
@@ -344,6 +360,32 @@ def main():
         if status == "u":
             avail_next = 0.0
 
+        def fixture_points(avail, lam_for, lam_against):
+            """Expected FPL points in one match, given the chance he is available and both teams' expected goals."""
+            p_start = avail * start_rate
+            p60 = p_start * min(1.0, mins_per_start / 80.0) if starts else 0.0
+            p_any = min(1.0, avail * min(1.0, start_rate + 0.15)) if mins else avail * 0.2
+            exp90 = max(0.0, p_start * min(mins_per_start, 90) / 90.0 + (p_any - p_start) * 0.25)
+            factor = lam_for / tm_att                     # this attack's output vs its average match
+            pts = 2 * p60 + 1 * max(0.0, p_any - p60)
+            pts += xg90 * exp90 * factor * GOAL_PTS[pos]
+            pts += xa90 * exp90 * factor * 3
+            cs = math.exp(-lam_against)
+            pts += p60 * cs * CS_PTS[pos]
+            if pos in ("GK", "DEF"):
+                pts -= p60 * (lam_against * 0.45)
+            if pos == "GK":
+                pts += sv90 * exp90 * (lam_against / tm_def) / 3.0
+            if pos in DEFCON_THRESHOLD and dc90 > 0:
+                pts += 2 * p60 * poisson_tail(DEFCON_THRESHOLD[pos], dc90 * (0.85 + 0.15 * lam_against / tm_def))
+            pts += bon90 * exp90 * (0.4 + 0.3 * factor + 0.3 * cs / math.exp(-tm_def))
+            pts -= yc90 * exp90
+            return max(0.0, pts)
+
+        tm_att = max(0.3, teams[e["team"]]["att"])        # this team's goals vs an average defence
+        tm_def = max(0.3, teams[e["team"]]["def"])        # goals it concedes vs an average attack
+        base_pts = fixture_points(1.0, tm_att, tm_def)    # an average, neutral-venue match
+
         per_gw, per_fx = {}, {}
         for i, gw in enumerate(horizon):
             # availability recovers over time for injured/doubtful players (not for unavailable/left club)
@@ -359,28 +401,11 @@ def main():
                 avail = avail_next
             total = 0.0
             for (fid, opp, home, lam_for, lam_against) in team_fx[e["team"]][gw]:
-                p_start = avail * start_rate
-                p60 = p_start * min(1.0, mins_per_start / 80.0) if starts else 0.0
-                p_any = min(1.0, avail * min(1.0, start_rate + 0.15)) if mins else avail * 0.2
-                exp90 = max(0.0, p_start * min(mins_per_start, 90) / 90.0 + (p_any - p_start) * 0.25)
-                factor = lam_for / LEAGUE_GOALS
-                pts = 2 * p60 + 1 * max(0.0, p_any - p60)
-                pts += xg90 * exp90 * factor * GOAL_PTS[pos]
-                pts += xa90 * exp90 * factor * 3
-                cs = math.exp(-lam_against)
-                pts += p60 * cs * CS_PTS[pos]
-                if pos in ("GK", "DEF"):
-                    pts -= p60 * (lam_against * 0.45)
-                if pos == "GK":
-                    pts += sv90 * exp90 * (lam_against / LEAGUE_GOALS) / 3.0
-                if pos in DEFCON_THRESHOLD and dc90 > 0:
-                    pts += 2 * p60 * poisson_tail(DEFCON_THRESHOLD[pos], dc90)
-                pts += bon90 * exp90 * (0.7 + 0.3 * factor)
-                pts -= yc90 * exp90
-                pts = max(0.0, pts)
-                # blend in recent FPL form, scaled by how easy this fixture is for the team
-                ease = max(0.6, min(1.5, 0.5 + 0.5 * lam_for / teams[e["team"]]["att"]))
-                pts = 0.75 * pts + 0.25 * max(0.0, form) * avail * ease
+                pts = fixture_points(avail, lam_for, lam_against)
+                if avail > 0:
+                    # recent FPL form, scaled by how this fixture compares with an average one
+                    ratio = pts / max(0.05, base_pts * avail)
+                    pts = 0.8 * pts + 0.2 * max(0.0, form) * avail * ratio
                 total += pts
                 per_fx[str(fid)] = round(pts, 2)
             per_gw[str(gw)] = round(total, 2)

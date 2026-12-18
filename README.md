@@ -49,7 +49,8 @@ FPL's data has injuries, doubts and suspensions, but nothing like "played 90 min
 `scripts/build_data.py` works out predicted points for every player in each of the next gameweeks, fixture by fixture:
 
 - **Minutes**: chance of starting and playing 60+ minutes, from starts, minutes and FPL's injury/doubt flags. Injured players are assumed to recover gradually.
-- **Team goals**: each side's expected goals in that fixture, from FPL's home and away attack and defence strength ratings. These also give the clean-sheet chance and the most likely score.
+- **Team goals**: each side's expected goals in that fixture, from a team model fitted on every finished match this season (`scripts/team_model.py`). Each match counts 75% expected goals and 25% real goals; results are judged against the strength of the opponent; recent matches weigh more (half-life 12 gameweeks); home advantage is measured from this season. Tested on this season's results, it predicts match outcomes better than simple team averages. Team goals give win/draw/loss chances, clean-sheet chances and the predicted score (the likeliest score within the likeliest result).
+- **Fixture difficulty for players**: a player's goals and assists scale with how many goals his team is expected to score in that match compared with its average match; clean sheets, saves and defensive points follow the opponent's attack. Recent FPL form adds 20%, scaled the same way, so every fixture gets its own number.
 - **Player output**: the player's expected goals and expected assists per 90, blended with a position average when he has few minutes, and scaled to how easy the fixture is.
 - **Scoring**: the current FPL rules for appearance, goals by position, assists, clean sheets, goals conceded, saves, defensive contributions (10 for defenders, 12 for midfielders and forwards), bonus and yellow cards.
 

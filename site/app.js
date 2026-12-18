@@ -613,8 +613,11 @@ const fmtKo = ko => ko ? new Date(ko).toLocaleTimeString(LOC(), { hour: '2-digit
 const fmtDay = ko => ko ? new Date(ko).toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' }) : t('tbc');
 function outcome(xh, xa) {
   const pois = (k, m) => Math.exp(-m) * m ** k / [1, 1, 2, 6, 24, 120, 720, 5040, 40320][k];
-  let h = 0, d = 0, a = 0, best = [0, 0, 0];
-  for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const p = pois(i, xh) * pois(j, xa); if (i > j) h += p; else if (i === j) d += p; else a += p; if (p > best[2]) best = [i, j, p]; }
+  let h = 0, d = 0, a = 0; const cells = [];
+  for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const p = pois(i, xh) * pois(j, xa); cells.push([i, j, p]); if (i > j) h += p; else if (i === j) d += p; else a += p; }
+  // Predicted score: first the likeliest result (a near coin-flip counts as a draw), then the likeliest score with that result.
+  const r = Math.abs(h - a) < 0.08 ? 0 : (h > a ? 1 : -1);
+  const best = cells.filter(([i, j]) => Math.sign(i - j) === r).reduce((x, y) => y[2] > x[2] ? y : x);
   return { h, d, a, score: best };
 }
 function matchHeat(f) { return D.players.filter(p => p.team === f.h || p.team === f.a).reduce((s, p) => s + p.sel, 0); }
@@ -630,13 +633,13 @@ function renderFixtures() {
     return `<button class="mrow" data-fx="${f.id}" style="--h:${kc(f.h)};--a:${kc(f.a)}">
       <span class="mt">${f.fin ? `<b class="ftag">${esc(t('ft'))}</b>` : `<b>${fmtKo(f.ko)}</b>`}</span>
       <span class="mteams2"><span class="mside">${shirt(f.h)}<span class="mname">${esc(T.get(f.h).name)}</span><b class="mg">${f.fin ? f.hs : o.score[0]}</b></span><span class="mside">${shirt(f.a)}<span class="mname">${esc(T.get(f.a).name)}</span><b class="mg">${f.fin ? f.as : o.score[1]}</b></span></span>
-      <span class="mprob" aria-label="${esc(t('homeWin'))} ${pct(o.h)}%, ${esc(t('draw'))} ${pct(o.d)}%, ${esc(t('awayWin'))} ${pct(o.a)}%"><span class="pbar"><i style="width:${pct(o.h)}%;background:var(--h)"></i><i style="width:${pct(o.d)}%" class="dr"></i><i style="width:${pct(o.a)}%;background:var(--a)"></i></span><small>${pct(o.h)}% · ${pct(o.d)}% · ${pct(o.a)}%</small></span>
+      <span class="mprob" aria-label="${esc(t('homeWin'))} ${pct(o.h)}%, ${esc(t('draw'))} ${pct(o.d)}%, ${esc(t('awayWin'))} ${pct(o.a)}%"><span class="pbar"><i style="width:${pct(o.h)}%;background:var(--h)"></i><i style="width:${pct(o.d)}%" class="dr"></i><i style="width:${pct(o.a)}%;background:var(--a)"></i></span><small>${pct(o.h)}% · ${pct(o.d)}% · ${pct(o.a)}%</small>${f.fin ? '' : `<small class="mxg">xG ${f1(f.xh)} – ${f1(f.xa)}</small>`}</span>
       <span class="mgo"><span class="mgt">${esc(t('seePred'))}</span> <span aria-hidden="true">›</span></span></button>`; };
   let heroHtml = '';
   if (hero) { const o = outcome(hero.xh, hero.xa); const kc = id => { const k = KIT[short(id)] || { b: '#888', c: '#888' }; return /^#f{3}(f{3})?$/i.test(k.b) ? k.c : k.b; };
     heroHtml = `<button class="hero" data-fx="${hero.id}" style="--h:${kc(hero.h)};--a:${kc(hero.a)}"><span class="htag">${esc(t('matchWeek'))}</span>
       <span class="hteam">${shirt(hero.h)}<b>${esc(T.get(hero.h).name)}</b></span>
-      <span class="hmid"><small>${esc(fmtDay(hero.ko))} · ${fmtKo(hero.ko)}</small><span class="hsc">${o.score[0]} – ${o.score[1]}</span><small>${esc(t('likely'))}</small><span class="pbar big"><i style="width:${pct(o.h)}%;background:var(--h)"></i><i style="width:${pct(o.d)}%" class="dr"></i><i style="width:${pct(o.a)}%;background:var(--a)"></i></span><small>${esc(t('homeWin'))} ${pct(o.h)}% · ${esc(t('draw'))} ${pct(o.d)}% · ${esc(t('awayWin'))} ${pct(o.a)}%</small><span class="btn pri">${esc(t('seePred'))} ›</span></span>
+      <span class="hmid"><small>${esc(fmtDay(hero.ko))} · ${fmtKo(hero.ko)}</small><span class="hsc">${o.score[0]} – ${o.score[1]}</span><small>${esc(t('likely'))} · xG ${f1(hero.xh)} – ${f1(hero.xa)}</small><span class="pbar big"><i style="width:${pct(o.h)}%;background:var(--h)"></i><i style="width:${pct(o.d)}%" class="dr"></i><i style="width:${pct(o.a)}%;background:var(--a)"></i></span><small>${esc(t('homeWin'))} ${pct(o.h)}% · ${esc(t('draw'))} ${pct(o.d)}% · ${esc(t('awayWin'))} ${pct(o.a)}%</small><span class="btn pri">${esc(t('seePred'))} ›</span></span>
       <span class="hteam">${shirt(hero.a)}<b>${esc(T.get(hero.a).name)}</b></span></button>`; }
   $('#app').innerHTML = `<div class="predictor"><span class="excl big">${esc(t('exclusive'))}</span><div><h2><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z"/></svg> ${esc(t('predictor'))}</h2><p>${esc(t('predictorText'))}</p></div></div>
   <div class="head"><div><h1>${esc(t('fxTitle'))}</h1><p>${esc(t('fxSub'))}</p></div><div class="seg" id="gwSeg">${HZ.map(g => `<button data-g="${g}" aria-pressed="${g === FGW}">GW${g}</button>`).join('')}</div></div>
