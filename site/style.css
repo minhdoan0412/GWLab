@@ -525,3 +525,28 @@ body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none
 .droptray .tz.dz-hover{background:#ffd54a;color:#2b1d00;transform:none;outline:none!important}
 .droptray .tz.dz-bad{background:var(--acc);outline:none!important}
 @keyframes trayIn{from{transform:translateY(-100%)}}
+
+/* guided tips */
+.colsbtn{display:inline-flex;align-items:center;gap:6px;border:2px solid var(--acc)!important;color:var(--acc)!important;font-weight:700;background:color-mix(in srgb,var(--acc) 8%,var(--card))!important}
+.colsbtn:hover{background:var(--acc)!important;color:#fff!important}
+.newtag{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;background:var(--acc);color:#fff;border-radius:999px;padding:1px 7px}
+.colsbtn:hover .newtag{background:#fff;color:var(--acc)}
+.bhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.bhead .lnk{font-size:13px}
+.tip{position:absolute;z-index:70;width:min(320px,calc(100vw - 16px));background:#10201a;color:#fff;border-radius:14px;padding:14px 16px 12px;box-shadow:0 18px 40px rgba(0,0,0,.35);animation:tipIn .25s cubic-bezier(.2,.9,.3,1.2) both}
+.tip small{display:block;color:#ffd54a;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.tip b{display:block;font-family:var(--disp);font-size:22px;margin:2px 0 4px}
+.tip p{margin:0 0 10px;font-size:14px;line-height:1.45;color:#dfeee6}
+.tip .tipbtn{display:flex;justify-content:space-between;align-items:center}
+.tip .lnk{color:#bfe0cf}
+.tiparrow{position:absolute;top:-8px;width:16px;height:16px;background:#10201a;transform:rotate(45deg);border-radius:3px}
+.tip.above .tiparrow{top:auto;bottom:-8px}
+@keyframes tipIn{from{opacity:0;transform:translateY(8px) scale(.96)}}
+.tiptarget{position:relative;z-index:2;border-radius:10px;animation:tipPulse 1.6s ease-out infinite}
+@keyframes tipPulse{0%{box-shadow:0 0 0 0 rgba(255,90,60,.65)}70%{box-shadow:0 0 0 12px rgba(255,90,60,0)}100%{box-shadow:0 0 0 0 rgba(255,90,60,0)}}
+.tipdemo{position:absolute;z-index:69;pointer-events:none;animation:tipDrag 2.6s cubic-bezier(.45,0,.3,1) infinite}
+.tipdemo .chip2{display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:12px;background:var(--card);color:var(--ink);border:2px solid var(--brand2);box-shadow:0 10px 24px rgba(0,0,0,.3);font-size:13px}
+.tipdemo .chip2 svg{width:28px;height:28px}
+.tipdemo .hand{position:absolute;left:18px;top:14px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+@keyframes tipDrag{0%,12%{transform:translate(0,0);opacity:0}18%{opacity:1;transform:translate(0,0) scale(1.05)}70%{transform:translate(var(--dx),var(--dy)) scale(1.05);opacity:1}82%,100%{transform:translate(var(--dx),var(--dy));opacity:0}}
+@media(prefers-reduced-motion:reduce){.tipdemo{animation:none;opacity:.9}.tiptarget{animation:none;box-shadow:0 0 0 3px rgba(255,90,60,.7)}}

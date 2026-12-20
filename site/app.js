@@ -310,7 +310,7 @@ function makeBrowser(key, opts) {
       <select data-f="team" aria-label="${esc(t('allClubs'))}"><option value="">${esc(t('allClubs'))}</option>${D.teams.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
       <input data-f="max" type="number" step="0.5" placeholder="${esc(t('maxPrice'))}" aria-label="${esc(t('maxPrice'))}"></div>
       <div class="filters chk"><label><input type="checkbox" data-f="avail"> ${esc(t('availOnly'))}</label><label><input type="checkbox" data-f="per90"> ${esc(t('per90'))}</label>${opts.pick ? `<label><input type="checkbox" data-f="afford"> ${esc(t('affordable'))}</label>` : ''}</div>
-      <div class="toolbar"><div class="seg sm" data-presets>${Object.keys(PRESETS).map(k => `<button data-p="${esc(k)}" aria-pressed="false">${esc(t('g.' + k))}</button>`).join('')}</div><button class="btn sm" data-cols>${esc(t('chooseCols'))}</button></div>
+      <div class="toolbar"><div class="seg sm" data-presets>${Object.keys(PRESETS).map(k => `<button data-p="${esc(k)}" aria-pressed="false">${esc(t('g.' + k))}</button>`).join('')}</div><button class="btn sm colsbtn" data-cols><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 4h5v16H3zm6.5 0h5v16h-5zM16 4h5v16h-5z"/></svg> ${esc(t('chooseCols'))}${TIPS.cols ? '' : ` <span class="newtag">${esc(t('tipNew'))}</span>`}</button></div>
       <div class="colpick" hidden>${COLS.map(c => `<label><input type="checkbox" value="${c[0]}" ${st.cols.includes(c[0]) ? 'checked' : ''}>${esc(colL(c[0]))}</label>`).join('')}</div>
       <div class="ctxline" data-ctx></div>
       <div class="tablewrap"><table class="stats"></table></div>
@@ -414,8 +414,10 @@ function renderTeam() {
     <div id="review"></div>
     <div class="legend">${esc(t('diff'))} <i class="d1">1</i><i class="d2">2</i><i class="d3">3</i><i class="d4">4</i><i class="d5">5</i> · ${esc(t('legNew'))} · <span class="flag d st">!</span> ${esc(t('doubt'))} · <span class="flag i st">×</span> ${esc(t('out'))}</div>
   </section>
-  <aside class="card browser" aria-label="${esc(t('browser'))}"><h2>${esc(t('browser'))}</h2><div id="tbTeam"></div></aside></div>`;
+  <aside class="card browser" aria-label="${esc(t('browser'))}"><div class="bhead"><h2>${esc(t('browser'))}</h2><button class="lnk" id="tipsAgain">${esc(t('showTips'))}</button></div><div id="tbTeam"></div></aside></div>`;
   TB.team = makeBrowser('team', { pick: true, per: 20, cols: ['price', 'form', 'xp1', 'xp5', 'rate'] });
+  $('#tipsAgain').onclick = () => { Object.keys(TIPS).forEach(k => delete TIPS[k]); store.set('tips', TIPS); closeTip(); TB.team.draw(); $('#tbTeam').scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(queueTips, 500); };
+  setTimeout(queueTips, 700);
   TB.team.mount($('#tbTeam'));
   $('#segN').onclick = e => { const b = e.target.closest('button'); if (!b) return; V.n = +b.dataset.n; store.set('n', V.n); $('#segN').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawTeam(); };
   $('#segShow').onclick = e => { const b = e.target.closest('button'); if (!b) return; V.show = b.dataset.s; store.set('show', V.show); $('#segShow').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawTeam(); };
@@ -594,6 +596,76 @@ function drawReview() {
   });
 }
 
+
+/* ---------- guided tips: a bubble with an arrow pointing at a feature, shown once ---------- */
+const TIPS = store.get('tips', {});
+const TIP_ORDER = ['drag', 'cols'];
+const TIP_DEF = {
+  drag: { target: () => $('#tbTeam tbody tr .pn'), title: () => t('tipDragT'), text: () => t(matchMedia('(pointer: coarse)').matches ? 'tipDragM' : 'tipDrag'), demo: true },
+  cols: { target: () => $('#tbTeam [data-cols]'), title: () => t('tipColsT'), text: () => t('tipCols') },
+};
+let TIP = null, tipObs = null;
+function queueTips() {
+  if (VIEW !== 'team' || TIP) return;
+  const id = TIP_ORDER.find(k => !TIPS[k]); if (!id) return;
+  const el = TIP_DEF[id].target(); if (!el) return;
+  tipObs?.disconnect();
+  tipObs = new IntersectionObserver(es => {
+    if (!es.some(e => e.isIntersecting && e.intersectionRatio > .6)) return;
+    tipObs.disconnect(); tipObs = null;
+    setTimeout(() => { if (!$('#modal:not([hidden])') && !DRAG.st && !$('#consent')) showTip(id); else setTimeout(queueTips, 1500); }, 350);
+  }, { threshold: [.6] });
+  tipObs.observe(el);
+}
+function showTip(id) {
+  closeTip();
+  const d = TIP_DEF[id], n = TIP_ORDER.indexOf(id) + 1;
+  const b = document.createElement('div'); b.className = 'tip'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-labelledby', 'tipT');
+  b.innerHTML = `<i class="tiparrow" aria-hidden="true"></i><small>${esc(t('tipStep', { n, t: TIP_ORDER.length }))}</small><b id="tipT">${esc(d.title())}</b><p>${esc(d.text())}</p>
+    <div class="tipbtn"><button class="lnk" data-tip="skip">${esc(t('skipTips'))}</button><button class="btn pri sm" data-tip="ok">${esc(t('gotIt'))}</button></div>`;
+  document.body.appendChild(b);
+  let demo = null;
+  if (d.demo) {
+    const src = byId.get(+d.target().dataset.open);
+    demo = document.createElement('div'); demo.className = 'tipdemo'; demo.setAttribute('aria-hidden', 'true');
+    demo.innerHTML = `<span class="chip2">${src ? shirt(src.team, src.pos === 'GK') + `<b>${esc(src.web)}</b>` : ''}</span><svg class="hand" viewBox="0 0 24 24" width="30" height="30"><path fill="#fff" stroke="#10201a" stroke-width="1.3" stroke-linejoin="round" d="M9 11V4.5a1.5 1.5 0 0 1 3 0V10h.5V8.5a1.5 1.5 0 0 1 3 0V10h.5V9a1.5 1.5 0 0 1 3 0v6.5c0 3-2.2 5.5-5.5 5.5h-1.2c-1.8 0-3.2-.8-4.2-2.2L5 14.6a1.4 1.4 0 0 1 2.2-1.8L9 14.5z"/></svg>`;
+    document.body.appendChild(demo);
+  }
+  TIP = { id, b, demo, el: null };
+  b.onclick = e => { const k = e.target.closest('[data-tip]')?.dataset.tip; if (!k) return;
+    if (k === 'skip') TIP_ORDER.forEach(x => { TIPS[x] = 1; }); else TIPS[id] = 1;
+    store.set('tips', TIPS); closeTip(); if (id === 'cols' || k === 'skip') $$('.newtag').forEach(x => x.remove()); setTimeout(queueTips, 400); };
+  placeTip(); b.querySelector('[data-tip="ok"]').focus({ preventScroll: true });
+}
+function placeTip() {
+  if (!TIP) return;
+  const el = TIP_DEF[TIP.id].target();
+  if (TIP.el !== el) { TIP.el?.classList.remove('tiptarget'); el?.classList.add('tiptarget'); TIP.el = el; }
+  if (!el || VIEW !== 'team') { TIP.b.hidden = true; if (TIP.demo) TIP.demo.hidden = true; requestAnimationFrame(placeTip); return; }
+  TIP.b.hidden = false;
+  const r = el.getBoundingClientRect(), w = TIP.b.offsetWidth, h = TIP.b.offsetHeight;
+  const below = r.bottom + 14 + h < innerHeight || r.top - 14 - h < 0;
+  const left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+  TIP.b.style.left = left + scrollX + 'px';
+  TIP.b.style.top = (below ? r.bottom + 14 : r.top - 14 - h) + scrollY + 'px';
+  TIP.b.classList.toggle('above', !below);
+  TIP.b.querySelector('.tiparrow').style.left = Math.max(14, Math.min(w - 26, r.left + r.width / 2 - left - 6)) + 'px';
+  if (TIP.demo) {
+    // animate from the list row toward the pitch (or toward where it is, if it's off screen)
+    const pr = $('#pitch')?.getBoundingClientRect();
+    let tx = r.left - 40, ty = r.top - 150;
+    if (pr) { const cx = pr.left + pr.width / 2, cy = pr.top + pr.height / 2, dx = cx - r.left, dy = cy - r.top, len = Math.hypot(dx, dy), k = Math.min(1, 380 / len); tx = r.left + dx * k; ty = r.top + dy * k; }
+    TIP.demo.hidden = false;
+    TIP.demo.style.left = r.left + scrollX + 'px'; TIP.demo.style.top = r.top + scrollY + 'px';
+    TIP.demo.style.setProperty('--dx', (tx - r.left) + 'px'); TIP.demo.style.setProperty('--dy', (ty - r.top) + 'px');
+  }
+  requestAnimationFrame(placeTip);
+}
+function closeTip() {
+  if (!TIP) return;
+  TIP.b.remove(); TIP.demo?.remove(); TIP.el?.classList.remove('tiptarget'); TIP = null;
+}
+
 /* ---------- drag and drop on My team ----------
    Drag a player from the list onto the pitch to add him (or onto a squad player in the same position
    to transfer), or drag between the pitch and the bench to make a substitution. Mouse: drag straight
@@ -640,6 +712,7 @@ function dropPlan(src, el) {
 }
 function dragStart(st, x, y) {
   st.active = true;
+  if (TIP?.id === 'drag') { TIPS.drag = 1; store.set('tips', TIPS); closeTip(); setTimeout(queueTips, 1500); }
   const p = byId.get(st.id);
   const g = document.createElement('div'); g.className = 'dragghost'; g.setAttribute('aria-hidden', 'true');
   g.innerHTML = `${shirt(p.team, p.pos === 'GK')}<b>${esc(p.web)}</b><small></small>`;
@@ -1183,6 +1256,7 @@ $('#gear').onclick = openSettings;
 let VIEW = 'team';
 const VIEWS = { team: renderTeam, players: renderPlayers, fixtures: renderFixtures, prices: renderPrices, news: renderNews };
 function route() {
+  closeTip(); tipObs?.disconnect(); tipObs = null;
   VIEW = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'team';
   document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === VIEW));
   if (!$('#modal').hidden) closeModal();
