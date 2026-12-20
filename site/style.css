@@ -477,3 +477,51 @@ table.stats{width:100%;border-collapse:collapse;font-size:13.5px}
 .toast{visibility:hidden;transition:transform .25s,visibility .25s}
 .toast.show{visibility:visible}
 .mprob .mxg{display:block;font-weight:700;color:var(--ink);opacity:.75}
+
+/* drag and drop on My team */
+#pitch [data-pl],#bench [data-pl],#tbTeam tbody .pn{cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.dragging,body.dragging *{cursor:grabbing!important;-webkit-user-select:none;user-select:none}
+.dragghost{position:fixed;left:0;top:0;z-index:80;pointer-events:none;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:14px;background:var(--card);color:var(--ink);border:2px solid var(--brand2);box-shadow:0 14px 30px rgba(0,0,0,.3);max-width:280px}
+.dragghost svg{width:38px;height:38px;flex:none}
+.dragghost b{font-size:14px;white-space:nowrap}
+.dragghost small{display:block;font-size:11.5px;color:var(--mute);max-width:190px}
+.dragghost b+small{margin-left:2px}
+.dragghost{flex-wrap:wrap}
+.dragghost.bad{border-color:var(--acc)}
+.dz-ok{outline:2px dashed rgba(255,255,255,.75);outline-offset:3px;border-radius:12px}
+.dz-hover{outline:3px solid #ffd54a!important;outline-offset:3px;border-radius:12px;transform:scale(1.06);transition:transform .12s}
+.dz-bad{outline:3px solid var(--acc)!important;outline-offset:3px;border-radius:12px}
+#pitch.dz-area{box-shadow:inset 0 0 0 3px rgba(255,213,74,.6)}
+
+/* last gameweek review */
+.card.review{margin-top:16px}
+.review .rhead{display:flex;align-items:center;gap:10px}
+.review .rhead h3{margin:0;font-family:var(--disp);font-size:24px}
+.ptag.rep{position:static;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--brand2) 20%,transparent);color:var(--ink)}
+.rtiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+.rtile{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--card2);display:flex;flex-direction:column;gap:2px}
+.rtile small{color:var(--mute);font-size:12px;font-weight:600}
+.rtile b{font-family:var(--disp);font-size:38px;line-height:1}
+.rtile span{font-size:12.5px;color:var(--mute)}
+.rtile.you{border-color:var(--brand2)}
+.rtile.best{border-color:var(--acc2);background:color-mix(in srgb,var(--acc2) 10%,var(--card))}
+.lnk{border:0;background:none;padding:0;color:var(--brand2);font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}
+.rsplit{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}
+.rsplit h4{margin:6px 0;font-size:14px}
+.rmatch,.rpl{list-style:none;padding:0;margin:0}
+.rmatch li{display:grid;grid-template-columns:1fr 44px 44px 18px;gap:6px;padding:4px 0;border-bottom:1px solid var(--line);font-size:13.5px;align-items:center}
+.rmatch .pr{color:var(--mute);text-align:center}.rmatch .re{font-weight:800;text-align:center}
+.rmatch li.ok .mk{color:var(--buy,#1b8a4c)}.rmatch li.no .mk{color:var(--acc)}
+.rpl li{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+@media(max-width:700px){.rtiles{grid-template-columns:1fr 1fr}.rsplit{grid-template-columns:1fr}}
+.mextra{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;margin:10px 0 4px;font-size:13.5px}.mextra small{color:var(--mute)}
+.droptray{position:fixed;left:0;right:0;top:0;z-index:75;display:flex;gap:8px;overflow-x:auto;padding:10px max(10px,2vw);background:color-mix(in srgb,var(--brand) 94%,transparent);box-shadow:0 8px 24px rgba(0,0,0,.3);animation:trayIn .18s ease-out}
+.droptray .tz{flex:none;display:flex;align-items:center;gap:6px;min-height:52px;padding:6px 12px 6px 6px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font-size:13px;font-weight:600;border:2px solid transparent}
+.droptray .tz svg{width:34px;height:34px}
+.droptray .tz.add{padding:6px 16px;border:2px dashed rgba(255,255,255,.6)}
+.droptray .tz.add b{font-size:24px;line-height:1}
+.droptray .tz.none{opacity:.8}
+.droptray .tz.dz-ok{border-color:rgba(255,255,255,.55)}
+.droptray .tz.dz-hover{background:#ffd54a;color:#2b1d00;transform:none;outline:none!important}
+.droptray .tz.dz-bad{background:var(--acc);outline:none!important}
+@keyframes trayIn{from{transform:translateY(-100%)}}

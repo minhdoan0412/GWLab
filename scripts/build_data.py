@@ -28,6 +28,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import team_model  # noqa: E402
+import review  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "site", "data")
@@ -164,11 +165,31 @@ def poisson_tail(k, mu):
     return max(0.0, 1.0 - p)
 
 
+def live_points(gw, boot, args):
+    """Real FPL points and minutes for every player in a finished gameweek."""
+    try:
+        if args.src:
+            path = os.path.join(args.src, f"event_{gw}_live.json")
+            live = load_json(path, None)
+            if live is None:
+                raise FileNotFoundError(path)
+        else:
+            live = fetch(f"event/{gw}/live/")
+        pts = {e["id"]: int(e["stats"]["total_points"]) for e in live["elements"]}
+        mins = {e["id"]: int(e["stats"]["minutes"]) for e in live["elements"]}
+        return pts, mins
+    except Exception as exc:  # noqa: BLE001
+        print(f"Live points for GW{gw} unavailable: {exc}")
+        return {}, {}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--from", dest="src", help="read API dumps from this directory instead of the network")
     ap.add_argument("--sample", action="store_true", help="label the output as sample data")
     ap.add_argument("--match-xg", help="(testing) JSON of {fixture id: {team id: xG}} to use with --from")
+    ap.add_argument("--as-of", help="(backfill) pretend the build runs at this ISO time, so it archives that gameweek")
+    ap.add_argument("--archive-kind", default="live", help="(backfill) label for the archive: live or replay")
     args = ap.parse_args()
 
     if args.src:
@@ -252,19 +273,19 @@ def main():
             gh, ga = 0.75 * xg[h] + 0.25 * gh, 0.75 * xg[a] + 0.25 * ga
             with_xg += 1
         matches.append({"h": h, "a": a, "gh": gh, "ga": ga, "gw": f.get("event") or 0})
-    A, Dm, home_adv, avg_goals = team_model.fit(list(teams), matches, half_life=12.0,
-                                                 prior_games=3.0 if with_xg >= len(matches) * 0.5 else 5.0)
-    print(f"Team model: {len(matches)} matches ({with_xg} with expected goals), home advantage x{home_adv ** 2:.2f}, "
+    TM = team_model.fit(list(teams), matches, prior_games=3.0 if with_xg >= len(matches) * 0.5 else 5.0)
+    avg_goals = TM["avg"]
+    print(f"Team model: {len(matches)} matches ({with_xg} with expected goals), home advantage x{TM['h'] ** 2:.2f}, "
           f"average {avg_goals:.2f} goals per team")
     for tid, t in teams.items():
-        t["att"] = round(A[tid], 3)                    # goals scored against an average defence
-        t["def"] = round(Dm[tid] * avg_goals, 3)       # goals conceded against an average attack
+        t["att"] = round(TM["A"][tid], 3)                    # goals scored against an average defence
+        t["def"] = round(TM["D"][tid] * avg_goals, 3)       # goals conceded against an average attack
     LEAGUE = avg_goals
 
     def exp_goals(team_id, opp_id, home):
         """Expected goals for team_id against opp_id, with home advantage."""
-        lh, la = team_model.expected_goals(A, Dm, home_adv, team_id, opp_id) if home else \
-            team_model.expected_goals(A, Dm, home_adv, opp_id, team_id)[::-1]
+        lh, la = team_model.expected_goals(TM, team_id, opp_id) if home else \
+            team_model.expected_goals(TM, opp_id, team_id)[::-1]
         return lh
 
     # ---- upcoming fixtures per team, per gameweek ----
@@ -280,8 +301,10 @@ def main():
             "fin": bool(f.get("finished")), "st": bool(f.get("started")),
             "hs": f.get("team_h_score"), "as": f.get("team_a_score"),
             "xh": round(lam_h, 2), "xa": round(lam_a, 2),
-            "csh": round(math.exp(-lam_a), 3), "csa": round(math.exp(-lam_h), 3),
+            "csh": round(team_model.clean_sheet(lam_a), 3), "csa": round(team_model.clean_sheet(lam_h), 3),
         }
+        if not f.get("finished"):
+            rec.update(team_model.match_summary(lam_h, lam_a))
         fx_out.append(rec)
         if ev in team_fx.get(h, {}):
             team_fx[h][ev].append((f["id"], a, True, lam_h, lam_a))
@@ -370,7 +393,7 @@ def main():
             pts = 2 * p60 + 1 * max(0.0, p_any - p60)
             pts += xg90 * exp90 * factor * GOAL_PTS[pos]
             pts += xa90 * exp90 * factor * 3
-            cs = math.exp(-lam_against)
+            cs = team_model.clean_sheet(lam_against)
             pts += p60 * cs * CS_PTS[pos]
             if pos in ("GK", "DEF"):
                 pts -= p60 * (lam_against * 0.45)
@@ -378,7 +401,7 @@ def main():
                 pts += sv90 * exp90 * (lam_against / tm_def) / 3.0
             if pos in DEFCON_THRESHOLD and dc90 > 0:
                 pts += 2 * p60 * poisson_tail(DEFCON_THRESHOLD[pos], dc90 * (0.85 + 0.15 * lam_against / tm_def))
-            pts += bon90 * exp90 * (0.4 + 0.3 * factor + 0.3 * cs / math.exp(-tm_def))
+            pts += bon90 * exp90 * (0.4 + 0.3 * factor + 0.3 * cs / team_model.clean_sheet(tm_def))
             pts -= yc90 * exp90
             return max(0.0, pts)
 
@@ -476,6 +499,26 @@ def main():
         "events": [{"id": e["id"], "deadline": e["deadline_time"], "finished": e.get("finished", False),
                     "avg": e.get("average_entry_score"), "high": e.get("highest_score")} for e in events],
     }
+
+    # ---- prediction archive (before the deadline) and last-gameweek review (after it) ----
+    if not args.sample:
+        clock = dt.datetime.fromisoformat(args.as_of.replace("Z", "+00:00")) if args.as_of else now
+        if nxt and clock < dt.datetime.fromisoformat(nxt["deadline_time"].replace("Z", "+00:00")):
+            review.write_archive(STATE, next_gw, players, fx_out, clock.isoformat(timespec="seconds"), args.archive_kind)
+            print(f"Archived GW{next_gw} predictions")
+        rev = None
+        for gw in sorted((e["id"] for e in events if e.get("finished")), reverse=True)[:3]:
+            if not os.path.exists(os.path.join(STATE, "archive", f"gw{gw}.json")):
+                continue
+            pts, mins = live_points(gw, boot, args)
+            rev = review.build_review(STATE, gw, pts, mins, next((e for e in events if e["id"] == gw), None), teams, fixtures)
+            if rev:
+                break
+        if rev:
+            rev["teams"] = {t["id"]: t["short"] for t in teams.values()}
+            write_json("review.json", rev)
+            print(f"Review for GW{rev['gw']}: model best XI {rev['best']['pts']} pts "
+                  f"(predicted {rev['best']['pred']}), {rev['acc']['right']}/{rev['acc']['matches']} results right")
 
     write_json("meta.json", meta)
     write_json("teams.json", list(teams.values()))

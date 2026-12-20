@@ -4,6 +4,7 @@
 const C = window.GWL_CONFIG || {};
 const I18N = window.GWL_I18N || { en: {} };
 const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* Storage follows the visitor's privacy choice: accepted = kept in this browser (localStorage);
    declined or not yet chosen = kept only for this visit (sessionStorage). The choice itself is always remembered. */
@@ -62,6 +63,7 @@ async function load() {
   const [meta, teams, players, fixtures, news, prices] = await Promise.all(['meta', 'teams', 'players', 'fixtures', 'news', 'prices'].map(getJSON));
   D = { meta, teams, players, fixtures, news, prices };
   D.suggest = ACC.on ? null : await getJSON('suggestion').catch(() => null);
+  D.review = await getJSON('review').catch(() => null);
   teams.forEach(x => T.set(x.id, x));
   players.forEach(p => byId.set(p.id, p));
   HZ = meta.horizon; NEXT = meta.next_gw;
@@ -219,7 +221,7 @@ function cleanTeam(o) {
 }
 const teamBlob = () => ({ ...S, names: S.squad.map(i => byId.get(i).web) });
 let syncT;
-const saveTeam = () => { store.set('team', teamBlob()); if (ACC.user && ACC.sb) { clearTimeout(syncT); syncT = setTimeout(() => ACC.sb.from('profiles').update({ team: teamBlob() }).eq('id', ACC.user.id).then(() => {}), 1500); } };
+const saveTeam = () => { store.set('team', teamBlob()); if (complete()) { const h = store.get('gwTeams', {}); h[NEXT] = { xi: S.xi, bench: benchOf(), cap: S.cap, vc: S.vc, names: S.xi.map(i => byId.get(i).web) }; Object.keys(h).filter(g => +g < NEXT - 6).forEach(g => delete h[g]); store.set('gwTeams', h); } if (ACC.user && ACC.sb) { clearTimeout(syncT); syncT = setTimeout(() => ACC.sb.from('profiles').update({ team: teamBlob() }).eq('id', ACC.user.id).then(() => {}), 1500); } };
 function snap() { hist.push(JSON.stringify(S)); if (hist.length > 60) hist.shift(); if (S) S.fromSuggest = false; }
 const clubCount = (team, except) => S.squad.filter(i => i !== except && byId.get(i).team === team).length;
 const benchOf = () => S.squad.filter(i => !S.xi.includes(i)).sort((a, b) => (byId.get(a).pos === 'GK' ? -1 : 0) - (byId.get(b).pos === 'GK' ? -1 : 0));
@@ -409,6 +411,7 @@ function renderTeam() {
     <div class="pitch" id="pitch"></div>
     <div class="bench" id="benchWrap"><h3>${esc(t('subs'))}</h3><div class="line" id="bench"></div></div>
     <p class="snote" id="snote" hidden></p>
+    <div id="review"></div>
     <div class="legend">${esc(t('diff'))} <i class="d1">1</i><i class="d2">2</i><i class="d3">3</i><i class="d4">4</i><i class="d5">5</i> · ${esc(t('legNew'))} · <span class="flag d st">!</span> ${esc(t('doubt'))} · <span class="flag i st">×</span> ${esc(t('out'))}</div>
   </section>
   <aside class="card browser" aria-label="${esc(t('browser'))}"><h2>${esc(t('browser'))}</h2><div id="tbTeam"></div></aside></div>`;
@@ -439,6 +442,7 @@ function drawTeam(intro) {
   const sn = $('#snote'), sg = D.suggest;
   if (sg && S.fromSuggest) { sn.hidden = false; sn.innerHTML = `${esc(t('suggestNote', { g: sg.gw, d: new Date(sg.updated + 'T12:00:00Z').toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }) }))} ${sg.sources.map(x => `<a href="${/^https:\/\//.test(x.url) ? esc(x.url) : '#'}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(' · ')}`; } else sn.hidden = true;
   pitch.classList.toggle('intro', !!intro);
+  drawReview();
   const w = WIN();
   $('#gwStrip').innerHTML = `<button class="arr" data-gs="-1" ${V.g ? '' : 'disabled'} aria-label="${esc(t('prevGw'))}">‹</button><div class="gws">${HZ.map((g, i) => `<button data-g="${i}" class="${w.includes(g) ? 'in' : ''}${i === V.g ? ' first' : ''}${i === V.g + w.length - 1 ? ' last' : ''}" aria-pressed="${w.includes(g)}"><b>GW${g}</b><small>${esc(GWDATE(g))}</small></button>`).join('')}</div><button class="arr" data-gs="1" ${V.g < HZ.length - 1 ? '' : 'disabled'} aria-label="${esc(t('nextGw'))}">›</button>`;
   { const f = $('#gwStrip .first'), c = $('#gwStrip .gws'); // scroll the strip sideways only, never the page
@@ -531,6 +535,182 @@ function onPitchClick(id) {
   V.swap = false; V.sel = id; drawTeam(); openPlayer(id);
 }
 
+
+
+/* ---------- last gameweek: predictions vs what happened ---------- */
+const XI_MIN = { GK: 1, DEF: 3, MID: 2, FWD: 1 };
+function scoreTeam(xi, bench, cap, vc, pts, mins) {
+  const played = i => (mins.get(i) || 0) > 0, pos = i => byId.get(i)?.pos;
+  let team = [...xi];
+  xi.filter(i => !played(i)).forEach(out => {
+    const b = bench.find(b => !team.includes(b) && played(b) && ((pos(out) === 'GK') === (pos(b) === 'GK')) &&
+      Object.entries(XI_MIN).every(([p, n]) => team.map(j => j === out ? b : j).filter(j => pos(j) === p).length >= n));
+    if (b) team = team.map(j => j === out ? b : j);
+  });
+  const c = played(cap) ? cap : (played(vc) ? vc : null);
+  return team.reduce((s, i) => s + (pts.get(i) || 0), 0) + (c ? pts.get(c) || 0 : 0);
+}
+function drawReview() {
+  const box = $('#review'), R = D.review;
+  if (!box) return;
+  if (!R || !R.players) { box.innerHTML = ''; return; }
+  const pred = new Map(R.players.map(r => [r[0], r[1]])), pts = new Map(R.players.map(r => [r[0], r[2]])), mins = new Map(R.players.map(r => [r[0], r[3]]));
+  const saved = store.get('gwTeams', {})[R.gw];
+  const valid = saved && saved.xi.every((i, k) => byId.get(i)?.web === saved.names[k]);
+  const mine = valid ? saved : (complete() ? { xi: S.xi, bench: benchOf(), cap: S.cap, vc: S.vc } : null);
+  const mineReal = mine ? scoreTeam(mine.xi, mine.bench, mine.cap, mine.vc, pts, mins) : null;
+  const minePred = mine ? mine.xi.reduce((s, i) => s + (pred.get(i) || 0), 0) + (pred.get(mine.cap) || 0) : null;
+  const hits = R.players.filter(r => r[3] > 0).map(r => ({ id: r[0], d: r[2] - r[1], p: r[1], a: r[2] }));
+  const over = [...hits].sort((a, b) => b.d - a.d).slice(0, 3), flop = hits.filter(h => h.p >= 4).sort((a, b) => a.d - b.d).slice(0, 3);
+  const nm = id => esc(byId.get(id)?.web || '?'), tm = id => esc(R.teams[id] || short(id));
+  const tile = (label, big, sub, cls = '') => `<div class="rtile ${cls}"><small>${esc(label)}</small><b>${big}</b><span>${sub}</span></div>`;
+  box.innerHTML = `<div class="card review">
+    <div class="rhead"><h3>${esc(t('revTitle', { g: R.gw }))}</h3>${R.kind === 'replay' ? `<span class="ptag rep" title="${esc(t('revReplayL'))}">${esc(t('revReplay'))}</span>` : ''}</div>
+    <p class="lbl">${esc(t(R.kind === 'replay' ? 'revIntroR' : 'revIntro'))}</p>
+    <div class="rtiles">
+      ${mine ? tile(valid ? t('revYours') : t('revYoursNow'), `${mineReal}`, esc(t('revPred', { p: f1(minePred) })), 'you') : tile(t('revYours'), '–', esc(t('revNoTeam')))}
+      ${tile(t('revBest'), `${R.best.pts}`, esc(t('revPred', { p: f1(R.best.pred) })) + ` · <button class="lnk" data-rv="best">${esc(t('revSee'))}</button>`, 'best')}
+      ${tile(t('revAvg'), R.avg ?? '–', esc(t('revHigh', { n: R.high ?? '–' })))}
+      ${tile(t('revDream'), `${R.dream.pts}`, `<button class="lnk" data-rv="dream">${esc(t('revSee'))}</button>`)}
+    </div>
+    <div class="rsplit">
+      <div><h4>${esc(t('revMatches', { r: R.acc.right, n: R.acc.matches, e: R.acc.exact }))}</h4>
+        <ul class="rmatch">${R.matches.map(m => `<li class="${m.ok ? 'ok' : 'no'}"><span>${tm(m.h)} – ${tm(m.a)}</span><span class="pr">${m.ps[0]}-${m.ps[1]}</span><span class="re">${m.hs}-${m.as}</span><span class="mk">${m.ok ? '✓' : '✗'}</span></li>`).join('')}</ul>
+        <p class="lbl">${esc(t('revKey'))}</p></div>
+      <div><h4>${esc(t('revBeat'))}</h4><ul class="rpl">${over.map(h => `<li><button class="lnk" data-open="${h.id}">${nm(h.id)}</button><span>${f1(h.p)} → <b>${h.a}</b></span></li>`).join('')}</ul>
+        <h4>${esc(t('revMiss'))}</h4><ul class="rpl">${flop.map(h => `<li><button class="lnk" data-open="${h.id}">${nm(h.id)}</button><span>${f1(h.p)} → <b>${h.a}</b></span></li>`).join('')}</ul>
+        <p class="lbl">${esc(t('revAcc', { m: f1(R.acc.mae), n: R.acc.n }))}</p></div>
+    </div></div>`;
+  box.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openPlayer(+b.dataset.open));
+  box.querySelectorAll('[data-rv]').forEach(b => b.onclick = () => {
+    const k = b.dataset.rv, ids = k === 'best' ? R.best.xi : R.dream.xi;
+    const order = { GK: 0, DEF: 1, MID: 2, FWD: 3 };
+    const rows = [...ids].sort((a, b) => order[byId.get(a)?.pos] - order[byId.get(b)?.pos]);
+    openModal(`<h2 id="mTitle">${esc(t(k === 'best' ? 'revBestT' : 'revDreamT', { g: R.gw }))}</h2>
+      <p class="lbl">${esc(t(k === 'best' ? 'revBestL' : 'revDreamL'))}</p>
+      ${rows.map(i => { const p = byId.get(i); return `<button class="prow" data-open="${i}">${p ? shirt(p.team, p.pos === 'GK') : ''}<span><span class="n">${nm(i)}${k === 'best' && i === R.best.cap ? ' (C)' : ''}</span><span class="m">${p ? esc(posL(p.pos)) + ' · ' + esc(short(p.team)) : ''}</span></span><span class="r">${k === 'best' ? `${esc(t('revPredS'))} ${f1(pred.get(i) || 0)}<br>` : ''}<b>${pts.get(i) || 0} ${esc(t('pts'))}</b></span></button>`; }).join('')}
+      <p class="lbl" style="margin-top:10px">${esc(t('revTotal', { n: k === 'best' ? R.best.pts : R.dream.pts }))}</p>`);
+    $('#mBody').querySelectorAll('[data-open]').forEach(x => x.onclick = () => openPlayer(+x.dataset.open));
+  });
+}
+
+/* ---------- drag and drop on My team ----------
+   Drag a player from the list onto the pitch to add him (or onto a squad player in the same position
+   to transfer), or drag between the pitch and the bench to make a substitution. Mouse: drag straight
+   away. Touch: press and hold a moment, then drag, so normal scrolling still works. */
+const DRAG = { st: null };
+function dropPlan(src, el) {
+  if (!el) return null;
+  const p = byId.get(src.id);
+  if (src.kind === 'pool') {
+    const tray = el.closest('[data-tray-pl]');
+    if (tray) {
+      const o = byId.get(+tray.dataset.trayPl), a = canAct(p, { mode: 'swap', pos: o.pos, budget: S.bank + o.price, out: o });
+      if (!a) return { ok: false, el: tray, why: t('tInSquad', { n: p.web }) };
+      return a.ok ? { ok: true, el: tray, label: t('dSwap', { a: o.web, b: p.web }), run: () => { V.out = o.id; doAct(p.id); } } : { ok: false, el: tray, why: a.why };
+    }
+    if (el.closest('[data-tray-add]')) {
+      const z = el.closest('[data-tray-add]'), a = canAct(p, { mode: 'add', budget: S.bank });
+      if (!a) return { ok: false, el: z, why: S.squad.includes(p.id) ? t('tInSquad', { n: p.web }) : t('tRoom', { p: posL(p.pos) }) };
+      return a.ok ? { ok: true, el: z, label: t('dAdd', { n: p.web }), run: () => { V.out = null; doAct(p.id); } } : { ok: false, el: z, why: a.why };
+    }
+    const slot = el.closest('[data-slot]'), card = el.closest('#pitch [data-pl], #bench [data-pl]'), onPitch = el.closest('#pitch');
+    if (card) {
+      const o = byId.get(+card.dataset.pl);
+      if (o.pos !== p.pos) return { ok: false, el: card, why: t('dPos', { p: posL(o.pos) }) };
+      const a = canAct(p, { mode: 'swap', pos: o.pos, budget: S.bank + o.price, out: o });
+      if (!a) return { ok: false, el: card, why: t('tInSquad', { n: p.web }) };
+      return a.ok ? { ok: true, el: card, label: t('dSwap', { a: o.web, b: p.web }), run: () => { V.out = o.id; doAct(p.id); } } : { ok: false, el: card, why: a.why };
+    }
+    if ((slot || onPitch) && !complete()) {
+      const a = canAct(p, { mode: 'add', budget: S.bank });
+      // dropping anywhere on the pitch adds him to his own position
+      const tgt = (slot && slot.dataset.slot === p.pos ? slot : null) || $(`#pitch [data-slot="${p.pos}"]`) || onPitch;
+      if (!a) return { ok: false, el: tgt, why: S.squad.includes(p.id) ? t('tInSquad', { n: p.web }) : t('tRoom', { p: posL(p.pos) }) };
+      return a.ok ? { ok: true, el: tgt, label: t('dAdd', { n: p.web }), run: () => { V.out = null; doAct(p.id); } } : { ok: false, el: tgt, why: a.why };
+    }
+    return null;
+  }
+  const card = el.closest('#pitch [data-pl], #bench [data-pl]');
+  if (!card || +card.dataset.pl === src.id || !complete()) return null;
+  const b = +card.dataset.pl, aIn = S.xi.includes(src.id), bIn = S.xi.includes(b);
+  if (aIn === bIn) return { ok: false, el: card, why: t('dBoth') };
+  if (!canSwap(src.id, b)) return { ok: false, el: card, why: t('tFormation') };
+  return { ok: true, el: card, label: t('dSub', { a: byId.get(aIn ? src.id : b).web, b: byId.get(aIn ? b : src.id).web }), run: () => { V.swap = true; V.sel = src.id; onPitchClick(b); } };
+}
+function dragStart(st, x, y) {
+  st.active = true;
+  const p = byId.get(st.id);
+  const g = document.createElement('div'); g.className = 'dragghost'; g.setAttribute('aria-hidden', 'true');
+  g.innerHTML = `${shirt(p.team, p.pos === 'GK')}<b>${esc(p.web)}</b><small></small>`;
+  document.body.appendChild(g); st.ghost = g;
+  document.body.classList.add('dragging');
+  // show every place this player can go
+  $$('#pitch [data-pl], #bench [data-pl], #pitch [data-slot]').forEach(el => { const r = dropPlan(st, el); if (r?.ok && r.el === el) el.classList.add('dz-ok'); });
+  if (st.kind === 'pool' && !complete()) $('#pitch').classList.add('dz-area');
+  if (st.kind === 'pool') {   // drop tray at the top of the screen, for when the pitch is out of view
+    const same = S.squad.filter(i => byId.get(i).pos === p.pos), room = !complete() && same.length < QUOTA[p.pos];
+    const tr = document.createElement('div'); tr.id = 'dropTray'; tr.className = 'droptray';
+    tr.innerHTML = `${room ? `<div class="tz add" data-tray-add><b>+</b><span>${esc(t('dAddTray', { p: posL(p.pos) }))}</span></div>` : ''}${same.map(i => { const o = byId.get(i); return `<div class="tz" data-tray-pl="${i}">${shirt(o.team, o.pos === 'GK')}<span>${esc(o.web)}</span></div>`; }).join('')}${!room && !same.length ? `<div class="tz none"><span>${esc(t('tRoom', { p: posL(p.pos) }))}</span></div>` : ''}`;
+    document.body.appendChild(tr);
+    tr.querySelectorAll('.tz').forEach(z => { const r = dropPlan(st, z); if (r?.ok) z.classList.add('dz-ok'); });
+  }
+  if (navigator.vibrate && st.touch) navigator.vibrate(12);
+  dragMove(st, x, y);
+}
+function dragMove(st, x, y) {
+  st.lx = x; st.ly = y;
+  st.ghost.style.transform = st.touch ? `translate(${x - 60}px, ${y - 90}px)` : `translate(${x + 14}px, ${y + 14}px)`;   // above the finger on touch
+  st.ghost.hidden = true; const under = document.elementFromPoint(x, y); st.ghost.hidden = false;
+  const plan = dropPlan(st, under);
+  if (st.hover && st.hover !== plan?.el) st.hover.classList.remove('dz-hover', 'dz-bad');
+  st.plan = plan; st.hover = plan?.el || null;
+  if (plan) plan.el.classList.add(plan.ok ? 'dz-hover' : 'dz-bad');
+  st.ghost.querySelector('small').textContent = plan ? (plan.ok ? plan.label : plan.why) : (st.kind === 'pool' ? t('dHint') : t('dHintSub'));
+  st.ghost.classList.toggle('bad', !!plan && !plan.ok);
+  // keep the pitch in view while dragging from the list on small screens
+  const trayH = $('#dropTray')?.offsetHeight || 0;
+  if (y > trayH && y < trayH + 60) scrollBy(0, -18); else if (y > innerHeight - 60) scrollBy(0, 18);
+}
+function dragEnd(commit) {
+  const st = DRAG.st; DRAG.st = null;
+  if (!st) return;
+  clearTimeout(st.hold);
+  if (!st.active) return;
+  st.ghost.remove(); document.body.classList.remove('dragging'); $('#dropTray')?.remove();
+  $$('.dz-ok, .dz-hover, .dz-bad').forEach(el => el.classList.remove('dz-ok', 'dz-hover', 'dz-bad'));
+  $('#pitch')?.classList.remove('dz-area');
+  DRAG.suppress = { t: Date.now(), x: st.lx, y: st.ly };   // swallow only the click this drop produces
+  if (commit && st.plan) { if (st.plan.ok) st.plan.run(); else toast(st.plan.why, 1); }
+}
+document.addEventListener('pointerdown', e => {
+  if (VIEW !== 'team' || e.button > 0 || DRAG.st) return;
+  const card = e.target.closest('#pitch [data-pl], #bench [data-pl]');
+  const row = !card && e.target.closest('#tbTeam tbody tr');
+  const nameEl = row && row.querySelector('[data-open]');
+  if (!card && !nameEl) return;
+  if (row && e.target.closest('input, button, a')) return;
+  const st = { id: +(card ? card.dataset.pl : nameEl.dataset.open), kind: card ? 'squad' : 'pool', x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', active: false, pid: e.pointerId };
+  DRAG.st = st;
+  if (st.touch) st.hold = setTimeout(() => { if (DRAG.st === st) dragStart(st, st.x, st.y); }, 280);
+});
+document.addEventListener('pointermove', e => {
+  const st = DRAG.st; if (!st || e.pointerId !== st.pid) return;
+  if (!st.active) {
+    const far = Math.hypot(e.clientX - st.x, e.clientY - st.y) > 8;
+    if (st.touch) { if (far) dragEnd(false); return; }     // moved before the hold: it's a scroll
+    if (far) dragStart(st, e.clientX, e.clientY); else return;
+  }
+  e.preventDefault();
+  dragMove(st, e.clientX, e.clientY);
+});
+document.addEventListener('touchmove', e => { if (DRAG.st?.active) e.preventDefault(); }, { passive: false });
+document.addEventListener('pointerup', e => { if (DRAG.st && e.pointerId === DRAG.st.pid) dragEnd(true); });
+document.addEventListener('pointercancel', () => dragEnd(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && DRAG.st) dragEnd(false); });
+document.addEventListener('click', e => { const s = DRAG.suppress; if (s && Date.now() - s.t < 400 && Math.hypot(e.clientX - s.x, e.clientY - s.y) < 12) { e.stopPropagation(); e.preventDefault(); } DRAG.suppress = null; }, true);
+document.addEventListener('contextmenu', e => { if (DRAG.st?.active) e.preventDefault(); });
+
 /* ---------- player modal ---------- */
 function spark(h) {
   if (!h || h.length < 2) return `<p class="empty">${esc(t('noHist'))}</p>`;
@@ -611,7 +791,8 @@ function renderPlayers() {
 let FGW = null, TN = store.get('tn', 3);
 const fmtKo = ko => ko ? new Date(ko).toLocaleTimeString(LOC(), { hour: '2-digit', minute: '2-digit' }) : '';
 const fmtDay = ko => ko ? new Date(ko).toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long' }) : t('tbc');
-function outcome(xh, xa) {
+function outcome(xh, xa, f) {
+  if (f && f.ph != null) return { h: f.ph, d: f.pd, a: f.pa, score: f.ps };   // from the data build's model
   const pois = (k, m) => Math.exp(-m) * m ** k / [1, 1, 2, 6, 24, 120, 720, 5040, 40320][k];
   let h = 0, d = 0, a = 0; const cells = [];
   for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const p = pois(i, xh) * pois(j, xa); cells.push([i, j, p]); if (i > j) h += p; else if (i === j) d += p; else a += p; }
@@ -629,14 +810,14 @@ function renderFixtures() {
   const open = fx.filter(f => !f.fin);
   const hero = open.length ? open.reduce((a, b) => matchHeat(b) > matchHeat(a) ? b : a) : null;
   const pct = v => Math.round(v * 100);
-  const row = f => { const o = outcome(f.xh, f.xa); const kc = id => { const k = KIT[short(id)] || { b: '#888', c: '#888' }; return /^#f{3}(f{3})?$/i.test(k.b) ? k.c : k.b; };
+  const row = f => { const o = outcome(f.xh, f.xa, f); const kc = id => { const k = KIT[short(id)] || { b: '#888', c: '#888' }; return /^#f{3}(f{3})?$/i.test(k.b) ? k.c : k.b; };
     return `<button class="mrow" data-fx="${f.id}" style="--h:${kc(f.h)};--a:${kc(f.a)}">
       <span class="mt">${f.fin ? `<b class="ftag">${esc(t('ft'))}</b>` : `<b>${fmtKo(f.ko)}</b>`}</span>
       <span class="mteams2"><span class="mside">${shirt(f.h)}<span class="mname">${esc(T.get(f.h).name)}</span><b class="mg">${f.fin ? f.hs : o.score[0]}</b></span><span class="mside">${shirt(f.a)}<span class="mname">${esc(T.get(f.a).name)}</span><b class="mg">${f.fin ? f.as : o.score[1]}</b></span></span>
       <span class="mprob" aria-label="${esc(t('homeWin'))} ${pct(o.h)}%, ${esc(t('draw'))} ${pct(o.d)}%, ${esc(t('awayWin'))} ${pct(o.a)}%"><span class="pbar"><i style="width:${pct(o.h)}%;background:var(--h)"></i><i style="width:${pct(o.d)}%" class="dr"></i><i style="width:${pct(o.a)}%;background:var(--a)"></i></span><small>${pct(o.h)}% · ${pct(o.d)}% · ${pct(o.a)}%</small>${f.fin ? '' : `<small class="mxg">xG ${f1(f.xh)} – ${f1(f.xa)}</small>`}</span>
       <span class="mgo"><span class="mgt">${esc(t('seePred'))}</span> <span aria-hidden="true">›</span></span></button>`; };
   let heroHtml = '';
-  if (hero) { const o = outcome(hero.xh, hero.xa); const kc = id => { const k = KIT[short(id)] || { b: '#888', c: '#888' }; return /^#f{3}(f{3})?$/i.test(k.b) ? k.c : k.b; };
+  if (hero) { const o = outcome(hero.xh, hero.xa, hero); const kc = id => { const k = KIT[short(id)] || { b: '#888', c: '#888' }; return /^#f{3}(f{3})?$/i.test(k.b) ? k.c : k.b; };
     heroHtml = `<button class="hero" data-fx="${hero.id}" style="--h:${kc(hero.h)};--a:${kc(hero.a)}"><span class="htag">${esc(t('matchWeek'))}</span>
       <span class="hteam">${shirt(hero.h)}<b>${esc(T.get(hero.h).name)}</b></span>
       <span class="hmid"><small>${esc(fmtDay(hero.ko))} · ${fmtKo(hero.ko)}</small><span class="hsc">${o.score[0]} – ${o.score[1]}</span><small>${esc(t('likely'))} · xG ${f1(hero.xh)} – ${f1(hero.xa)}</small><span class="pbar big"><i style="width:${pct(o.h)}%;background:var(--h)"></i><i style="width:${pct(o.d)}%" class="dr"></i><i style="width:${pct(o.a)}%;background:var(--a)"></i></span><small>${esc(t('homeWin'))} ${pct(o.h)}% · ${esc(t('draw'))} ${pct(o.d)}% · ${esc(t('awayWin'))} ${pct(o.a)}%</small><span class="btn pri">${esc(t('seePred'))} ›</span></span>
@@ -652,7 +833,7 @@ function renderFixtures() {
   $('#app').onclick = e => { const m = e.target.closest('[data-fx]'); if (m) openMatch(+m.dataset.fx); };
 }
 function openMatch(fid) {
-  const f = D.fixtures.find(x => x.id === fid), o = outcome(f.xh, f.xa);
+  const f = D.fixtures.find(x => x.id === fid), o = outcome(f.xh, f.xa, f);
   const side = (team, cs) => {
     const ps = D.players.filter(p => p.team === team && (p.xpf[fid] ?? 0) > 0.4).sort((a, b) => (b.xpf[fid] || 0) - (a.xpf[fid] || 0)).slice(0, 14);
     const miss = D.players.filter(p => p.team === team && p.status !== 'a' && p.news && p.sel > 1);
@@ -663,6 +844,7 @@ function openMatch(fid) {
   openModal(`<div class="mhead"><span>${shirt(f.h)}<br><b>${esc(T.get(f.h).name)}</b></span><span><span class="tme">GW${f.gw} · ${esc(fmtDay(f.ko))} · ${fmtKo(f.ko)}</span><br><span class="sc" id="mTitle">${o.score[0]} – ${o.score[1]}</span><br><span class="tme">${esc(t('predGoals', { a: f1(f.xh), b: f1(f.xa) }))}</span></span><span>${shirt(f.a)}<br><b>${esc(T.get(f.a).name)}</b></span></div>
   <div class="probs" aria-hidden="true"><i style="width:${o.h * 100}%;background:var(--brand2)"></i><i style="width:${o.d * 100}%;background:var(--mute)"></i><i style="width:${o.a * 100}%;background:var(--acc)"></i></div>
   <div class="probl"><span>${esc(t('homeWin'))} ${Math.round(o.h * 100)}%</span><span>${esc(t('draw'))} ${Math.round(o.d * 100)}%</span><span>${esc(t('awayWin'))} ${Math.round(o.a * 100)}%</span></div>
+  ${f.top ? `<div class="mextra"><span><b>${esc(t('likelyScores'))}</b> ${f.top.map(([i, j, p]) => `${i}-${j} <small>${Math.round(p * 100)}%</small>`).join(' · ')}</span><span><b>${esc(t('over25'))}</b> ${Math.round(f.o25 * 100)}%</span><span><b>${esc(t('btts'))}</b> ${Math.round(f.btts * 100)}%</span></div>` : ''}
   <div class="legend" style="margin:12px 0"><span class="chip r-buy">${esc(t('r.buy'))}</span> ${esc(t('buyL'))} <span class="chip r-consider">${esc(t('r.consider'))}</span> ${esc(t('considerL'))} <span class="chip r-avoid">${esc(t('r.avoid'))}</span> ${esc(t('avoidL'))}</div>
   <div class="mteams">${side(f.h, f.csh)}${side(f.a, f.csa)}</div>`, true);
 }
